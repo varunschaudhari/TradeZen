@@ -879,12 +879,26 @@ export const sendWatchlistPrep = async (data) => {
  *
  * @param {object} report - getDecisionQualityReport() output
  * @param {string} userId
+ * @param {object} [extras]
+ * @param {object|null} [extras.goLiveGate] - evaluateGoLiveGate() output (swing + intraday lanes)
+ * @param {{ n:number, fired:number, officialPnl:number, shadowPnl:number }|null} [extras.timeStopShadow]
+ *   - summarizeTimeStopShadow() output
  * @returns {Promise<void>}
  */
-export const sendDecisionQualityReport = async (report, userId) => {
+export const sendDecisionQualityReport = async (report, userId, { goLiveGate = null, timeStopShadow = null } = {}) => {
   if (!report) return;
   const sc = report.signalCalibration ?? {};
   const tb = report.tradeBased ?? {};
+  // Go-live status comes from goLiveGate.js — getDecisionQualityReport() carries no go-live field.
+  const laneStatus = (lane) => {
+    if (!lane) return '—';
+    if (lane.pass) return '✅ READY';
+    const failing = lane.checks.filter((c) => !c.pass).map((c) => `${c.key} ${c.actual} (need ${c.required})`);
+    return `⏳ ${failing.join(', ')}`;
+  };
+  const shadowText = timeStopShadow?.n
+    ? `₹${timeStopShadow.shadowPnl} vs official ₹${timeStopShadow.officialPnl} over ${timeStopShadow.n} trades (fired ${timeStopShadow.fired})`
+    : '';
   const conf = sc.byConfidence ?? {};
   const confLine = (k) => {
     const g = conf[k];
@@ -907,7 +921,10 @@ export const sendDecisionQualityReport = async (report, userId) => {
     `  LOW:    ${confLine('LOW')}`,
     '',
     `Signals: ${sc.signalsConsidered ?? 0} (resolved ${sc.resolved ?? 0}, open ${sc.open ?? 0})`,
-    `Paper trades: ${tb.closedTrades ?? 0} · go-live: ${tb.goLive?.ready ? '✅ READY' : '⏳ not ready'}`,
+    `Paper trades: ${tb.closedTrades ?? 0}`,
+    `Go-live swing: ${laneStatus(goLiveGate?.swing)}`,
+    `Go-live intraday: ${laneStatus(goLiveGate?.intraday)}`,
+    shadowText ? `Time-stop shadow: ${shadowText}` : '',
     decay.length ? `⚠️ Decay: ${decay.map((f) => `${f.key} ${f.winRate}%`).join(', ')}` : '',
   ]
     .filter(Boolean)
@@ -927,7 +944,9 @@ export const sendDecisionQualityReport = async (report, userId) => {
            ${row('LOW confidence', confLine('LOW'))}
            ${row('Signals (resolved/open)', `${sc.resolved ?? 0} / ${sc.open ?? 0} of ${sc.signalsConsidered ?? 0}`)}
            ${row('Paper trades', tb.closedTrades ?? 0)}
-           ${row('Go-live', tb.goLive?.ready ? 'READY' : 'not ready')}
+           ${row('Go-live (swing)', laneStatus(goLiveGate?.swing))}
+           ${row('Go-live (intraday)', laneStatus(goLiveGate?.intraday))}
+           ${shadowText ? row('Time-stop shadow', shadowText) : ''}
            ${decay.length ? row('Decay flags', decay.map((f) => `${f.key} ${f.winRate}%`).join(', ')) : ''}
          </table>
          <p style="color:#94a3b8;font-size:12px">Hit rates are market-adjusted (excess over Nifty). Trade-based metrics take over as the paper-trade record grows.</p>`

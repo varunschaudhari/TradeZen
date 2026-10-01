@@ -26,7 +26,8 @@ import User from '../models/User.js';
 import { refreshEarningsCalendar } from '../services/earningsCalendar.js';
 import { watchEntryZones } from '../services/entryWatcher.js';
 import { buildIntradayUniverse } from '../services/intradayUniverse.js';
-import { runOrbScan, settlePaperTrades, remindSquareOff } from '../services/orbScanner.js';
+import { runOrbScan, settlePaperTrades, remindSquareOff, summarizeTimeStopShadow } from '../services/orbScanner.js';
+import { evaluateGoLiveGate } from '../services/goLiveGate.js';
 import { evaluateBlockedTrades } from '../services/disciplineLedger.js';
 import { refreshOpenPositions } from '../services/positionTracker.js';
 import { runStockDiscovery } from '../services/stockDiscovery.js';
@@ -372,13 +373,23 @@ export const startScheduler = () => {
   cron.schedule(
     '30 2 * * 0',
     job('weekly-report', async () => {
+      // Intraday paper-trading is shared (not per-user), so this is computed once — and a
+      // failure here must not cost every user their weekly report.
+      const timeStopShadow = await summarizeTimeStopShadow().catch((e) => {
+        logger.error('time-stop shadow summary failed', { error: e.message });
+        return null;
+      });
       for (const userId of await allUserIds()) {
         await sendWeeklyReport(await generateWeeklyReport(userId), userId);
         await updatePerformance(userId);
         const flags = await reviewSignalDecay(userId);
         if (flags.length) logger.warn('Signal decay detected', { userId, flags });
         // Weekly calibration review — the continuous-improvement feedback nudge.
-        await sendDecisionQualityReport(await getDecisionQualityReport(userId), userId).catch((e) =>
+        const goLiveGate = await evaluateGoLiveGate(userId); // never throws
+        await sendDecisionQualityReport(await getDecisionQualityReport(userId), userId, {
+          goLiveGate,
+          timeStopShadow,
+        }).catch((e) =>
           logger.error('weekly calibration review failed', { userId, error: e.message })
         );
       }

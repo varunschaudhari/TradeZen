@@ -759,3 +759,24 @@ export const remindSquareOff = async () => {
     return { open: 0 };
   }
 };
+
+/**
+ * Forward evidence for the SHADOW INTRADAY_TIME_STOP rule: official vs shadow net P&L over
+ * every settled scanner signal that carries a shadow result (reported in the weekly digest).
+ *
+ * @returns {Promise<{ n: number, fired: number, officialPnl: number, shadowPnl: number }>}
+ */
+export const summarizeTimeStopShadow = async () => {
+  const rows = await IntradaySignal.find({
+    source: { $ne: 'MANUAL' },
+    'shadowTimeStop.paperPnl': { $ne: null },
+  })
+    .select('paperPnl shadowTimeStop')
+    .lean();
+  return {
+    n: rows.length,
+    fired: rows.filter((r) => r.shadowTimeStop.exitReason === 'TIME_STOP').length,
+    officialPnl: round2(rows.reduce((s, r) => s + (r.paperPnl ?? 0), 0)),
+    shadowPnl: round2(rows.reduce((s, r) => s + r.shadowTimeStop.paperPnl, 0)),
+  };
+};
