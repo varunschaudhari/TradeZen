@@ -43,7 +43,7 @@ This is the core of every decision. Gates run **sequentially** before the verdic
 | G4 | RSI between 40–65 | strong filter | RSI outside sweet spot (overbought or no momentum) |
 | G5 | Volume ≥ 1.5× 20-day average | strong filter | Weak participation — no institutional confirmation |
 | G6 | Risk:Reward ≥ 2:1 | **HARD BLOCK** | Setup doesn't offer enough reward for the risk taken |
-| G7 | Composite score confidence = HIGH | **HARD BLOCK** | Score below `SCORE_HIGH_CONFIDENCE` (60) — BUY requires the HIGH band |
+| G7 | Composite score confidence = HIGH | **HARD BLOCK** | Score below `SCORE_HIGH_CONFIDENCE` (40) — BUY requires the HIGH band |
 | G8 | News sentiment not NEGATIVE | **HARD BLOCK** | Adverse news environment detected |
 
 **Hard-block gates (1, 2, 3, 6, 8):** one failure cancels BUY regardless of total score.
@@ -89,7 +89,7 @@ These are not configuration options — they are hard-coded requirements that mu
 
 7a. **Sector concentration caps.** `MAX_POSITIONS_PER_SECTOR = 3` and `MAX_SECTOR_DEPLOYED_PCT = 25` (of capital) — checked when a BUY is saved and re-checked at auto-open. Added after the book once sat 59% in financials with the position-count cap alone.
 
-8. **BUY verdict requires HIGH score confidence.** `decideVerdict()` in `verdictEngine.js` only returns BUY when the composite score reaches the HIGH band (`SCORE_HIGH_CONFIDENCE = 60`); MEDIUM → WAIT, LOW → SKIP, and BEAR market mode blocks BUY outright. The T1_MIN_R / RISK_REWARD_MIN target-geometry floor downgrades any BUY whose levels are too tight. Deterministic — enforced in code.
+8. **BUY verdict requires HIGH score confidence.** `decideVerdict()` in `verdictEngine.js` only returns BUY when the composite score reaches the HIGH band (`SCORE_HIGH_CONFIDENCE = 40`; MEDIUM band starts at `SCORE_MEDIUM_CONFIDENCE = 30` — recalibrated 2026-08-28 from 60/50, see the `constants.js` comment); MEDIUM → WAIT, LOW → SKIP, and BEAR market mode blocks BUY outright. The T1_MIN_R / RISK_REWARD_MIN target-geometry floor downgrades any BUY whose levels are too tight. Deterministic — enforced in code.
 
 9. **All secrets in `.env` files.** `.env` files are in `.gitignore`. Never hardcode API keys, bot tokens, or passwords.
 

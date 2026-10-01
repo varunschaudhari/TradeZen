@@ -154,11 +154,17 @@ export const NEGATIVE_NEWS_KEYWORDS = Object.freeze([
 
 // Composite score (Simons-style) — base + signal adjustments → confidence band
 export const COMPOSITE_BASE_SCORE = 40;
-// Calibrated to where measured edge concentrates (re-backtest 2026-06): the 60–69 bucket
-// carries +0.20–0.35R vs ~+0.06R base, so HIGH=60 (was 70, which was unreachable from
-// price signals alone — max ≈ 62 = base 40 + RSI-sweet 10 + RS-strong 8 + 52W 4).
-export const SCORE_HIGH_CONFIDENCE = 60;
-export const SCORE_MEDIUM_CONFIDENCE = 50;
+// Re-calibrated 2026-08-28: the 2026-06 HIGH=60 was set against the pre-re-signing weights
+// (see COMPOSITE_POINTS above) and became unreachable once those were corrected — max
+// achievable score fell to 56 (base 40 + RSI-overbought 10 + momentum 6). A fine-grained,
+// period-split sweep (2y/68-symbol) found score>=40 is the lowest band where BOTH calendar
+// halves are positive (+0.06R then +0.32R), with a real sample
+// (n=98, 49/period) — everything below 40 has at least one negative half. HIGH=40 tracks
+// that crossover; MEDIUM=30 tracks the next band down (30-39: mixed, period 1 slightly
+// negative, not as clearly poor as <30) so WAIT still has a real score-confidence band
+// beneath BUY instead of collapsing straight to SKIP.
+export const SCORE_HIGH_CONFIDENCE = 40;
+export const SCORE_MEDIUM_CONFIDENCE = 30;
 export const RS_LEADER = 1.2; // relative strength "strong leader" threshold
 export const PROXIMITY_52W_HIGH_PCT = 5; // within 5% of 52-week high
 export const PC_RATIO_FEAR = 1.3; // Put/Call ratio fear (contrarian bullish)
