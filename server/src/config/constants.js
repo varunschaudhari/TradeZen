@@ -329,7 +329,6 @@ export const ORB_SCAN_END_MINUTES = 14 * 60; // no fresh ORB alerts after 14:00 
 // before trusting this cutoff — revert toward 1.5-2.0 if the improvement doesn't hold up.
 export const ORB_REL_VOLUME_MIN = 3.0; // time-adjusted relative volume gate
 export const ORB_BREAKOUT_BUFFER_PCT = 0.1; // close must clear OR high by this % (noise filter)
-export const ORB_MAX_SYMBOLS = 15; // shortlist cap per session
 // Live-quote pre-screen: skip the heavy 5m-snapshot fetch for symbols whose live price
 // sits below OR high by more than this % (they can't produce a surviving alert). The
 // tolerance keeps symbols within quote-jitter range of a breakout on the full check.
@@ -351,7 +350,13 @@ export const ORB_SETTLE_LOOKBACK_DAYS = 5; // settle missed sessions while 5m ba
 // signals. Reuses the existing cheap /screen pass — atrPct/avgTurnoverInr are already
 // computed there — so this costs nothing beyond the swing EOD-prep call already made daily.
 export const INTRADAY_UNIVERSE_TIERS = Object.freeze(['NIFTY50', 'NEXT50']);
-export const INTRADAY_MAX_SYMBOLS = 15; // shortlist cap per session, shared by all 3 strategies
+// 25 (was 15, 2026-10-01): through the 5-week BEAR stretch the only lane with positive
+// evidence is ORB SHORT behind the 3.0x volume gate (7 trades since 2026-08-22, PF 1.61),
+// firing ~1-2x/week on 15 names — a wider pool raises signal count without lowering the
+// entry bar. 25 is a HARD ceiling: python-service /intraday and /intraday/bars silently
+// truncate to MAX_SYMBOLS=25 and pythonBridge doesn't chunk. Daily IntradayUniverse docs
+// keep the ranked list, so ranks 16-25 can be judged separately once they've traded.
+export const INTRADAY_MAX_SYMBOLS = 25; // shortlist cap per session, shared by all 3 strategies
 export const INTRADAY_MIN_TURNOVER_INR = 50_000_000; // ₹5 crore/day — stricter than swing's ₹1cr floor
 export const INTRADAY_MIN_ATR_PCT = 1.0; // below this, moves are too small to clear round-trip costs
 
