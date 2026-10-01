@@ -44,6 +44,7 @@ import {
   VWAP_REVERSION_TARGET_BUFFER_PCT,
   INTRADAY_TARGET_COST_SAFETY_MULT,
   INTRADAY_MIN_RISK_TO_COST_RATIO,
+  INTRADAY_TIME_STOP,
 } from '../config/constants.js';
 import { getIntradayShortlistSymbols } from './intradayUniverse.js';
 import { fetchIntradayBars, fetchIntradaySnapshots } from './pythonBridge.js';
@@ -395,13 +396,22 @@ function barIstMinutes(isoTime) {
  * @param {'LONG'|'SHORT'} [direction='LONG']
  * @param {boolean} [finalize=true] - Exhausted bars → square-off at last close.
  *   Pass false while the session is still running (leaves the trade open).
+ * @param {{ checkMinutes: number, minHeldMinutes: number, minProgress: number }|null} [timeStop=null]
+ *   Optional stale-trade check (INTRADAY_TIME_STOP) run once, after SL/target, on the bar
+ *   closing at checkMinutes IST. Omitted → identical behavior to the official settlement.
  * @returns {{ exitPrice: number, exitReason: string, exitTime: string }|null}
  */
-export function simulateIntradayExit(bars, entryBarTime, entry, stop, target, direction = 'LONG', finalize = true) {
+export function simulateIntradayExit(bars, entryBarTime, entry, stop, target, direction = 'LONG', finalize = true, timeStop = null) {
   const entryMs = new Date(entryBarTime).getTime();
   const later = (bars ?? []).filter((b) => new Date(b.time).getTime() > entryMs);
   if (!later.length) return null;
   const isLong = direction !== 'SHORT';
+  // Bar times are OPEN times, so a bar closes BAR_MS later; entry fills at the confirming bar's close.
+  const barMinutes = BAR_MS / 60_000;
+  const timeStopEligible =
+    timeStop != null &&
+    timeStop.checkMinutes - (barIstMinutes(entryBarTime) + barMinutes) >= timeStop.minHeldMinutes;
+  let timeStopChecked = false;
 
   for (const bar of later) {
     if (barIstMinutes(bar.time) >= ORB_SQUAREOFF_MINUTES) {
@@ -416,6 +426,13 @@ export function simulateIntradayExit(bars, entryBarTime, entry, stop, target, di
     if (targetHit) {
       const fill = isLong ? Math.max(target, bar.open) : Math.min(target, bar.open);
       return { exitPrice: fill, exitReason: 'TARGET', exitTime: bar.time };
+    }
+    if (timeStopEligible && !timeStopChecked && barIstMinutes(bar.time) + barMinutes >= timeStop.checkMinutes) {
+      timeStopChecked = true;
+      const progress = isLong ? (bar.close - entry) / (target - entry) : (entry - bar.close) / (entry - target);
+      if (progress < timeStop.minProgress) {
+        return { exitPrice: bar.close, exitReason: 'TIME_STOP', exitTime: bar.time };
+      }
     }
   }
   if (!finalize) return null;
@@ -682,6 +699,15 @@ export const settlePaperTrades = async () => {
       const { netPnl, costs } = netAfterCosts(
         grossPnl, sig.breakoutPrice, exit.exitPrice, sig.shares ?? 0, 'INTRADAY', direction
       );
+      // Shadow only: same bars plus the INTRADAY_TIME_STOP rule — recorded, never fed into paperPnl.
+      const shadow = simulateIntradayExit(
+        sessionBars, sig.barTime, sig.breakoutPrice, sig.suggestedStop, sig.suggestedTarget, direction, true, INTRADAY_TIME_STOP
+      );
+      const shadowDiff =
+        direction === 'LONG' ? shadow.exitPrice - sig.breakoutPrice : sig.breakoutPrice - shadow.exitPrice;
+      const { netPnl: shadowNet } = netAfterCosts(
+        round2((sig.shares ?? 0) * shadowDiff), sig.breakoutPrice, shadow.exitPrice, sig.shares ?? 0, 'INTRADAY', direction
+      );
       await IntradaySignal.updateOne(
         { _id: sig._id, exitReason: null },
         {
@@ -696,6 +722,7 @@ export const settlePaperTrades = async () => {
             resultPct: round2((priceDiff / sig.breakoutPrice) * 100),
             eodPrice: sessionBars.length ? sessionBars[sessionBars.length - 1].close : null,
             settledAt: new Date(),
+            shadowTimeStop: { exitPrice: shadow.exitPrice, exitReason: shadow.exitReason, paperPnl: shadowNet },
           },
         }
       );

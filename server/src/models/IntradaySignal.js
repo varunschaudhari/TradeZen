@@ -101,6 +101,16 @@ const intradaySignalSchema = new mongoose.Schema(
     resultPct: Number, // (exitPrice − breakoutPrice) / breakoutPrice × 100
     eodPrice: Number, // session close (reference only)
     settledAt: Date,
+
+    // SHADOW stale-trade time stop (constants INTRADAY_TIME_STOP): what that rule would have
+    // produced on the same bars — forward evidence only, never read by the official exit
+    // fields above or the go-live gate. exitReason is TIME_STOP when the rule fired,
+    // otherwise it repeats the official exit.
+    shadowTimeStop: {
+      exitPrice: Number,
+      exitReason: String,
+      paperPnl: Number,
+    },
   },
   { timestamps: true, strict: true }
 );

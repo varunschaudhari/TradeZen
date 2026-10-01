@@ -341,6 +341,20 @@ export const ORB_PAPER_CAPITAL = 100_000; // virtual capital for paper position 
 export const ORB_PAPER_RISK_PCT = 0.5; // % of paper capital risked per signal
 export const ORB_SQUAREOFF_MINUTES = 15 * 60 + 10; // exit at the 15:10 IST bar's close (≤ 15:15)
 export const ORB_SETTLE_LOOKBACK_DAYS = 5; // settle missed sessions while 5m bars still exist
+// Stale-trade time stop — SHADOW ONLY (2026-10-01). Settlement records what this rule would
+// have done in IntradaySignal.shadowTimeStop; the official exit/paperPnl (and so the go-live
+// gate) ignore it. Rule, fixed BEFORE testing: at 13:30 IST, a trade open >= 60 min that has
+// covered < 25% of its entry->target distance exits at the 13:30 bar close. Replay on the 22
+// trades since 2026-08-03 that still had 5m bars (20/22 reproduced their recorded exits):
+// total -₹576 → -₹229, PF 0.77 → 0.89 — but nearly all of the gain came from 2 trades and
+// the 35% variant was far worse, so it isn't trusted yet. Promote it to the official rule
+// (and reset MarketState.dataCollectionStartedAt) only if the shadow P&L keeps beating the
+// official P&L over the next 20-30 trades — the weekly calibration digest reports both.
+export const INTRADAY_TIME_STOP = Object.freeze({
+  checkMinutes: 13 * 60 + 30, // IST time of the check (close of the 13:25 bar)
+  minHeldMinutes: 60, // trades entered after 12:30 keep the normal square-off
+  minProgress: 0.25, // fraction of the entry→target distance covered by the check
+});
 
 // ── Intraday module v2 — 3 strategies × 2 directions, own universe (2026-07-09) ──────
 // Universe (intradayUniverse.js): liquid large-cap / F&O-proxy stocks ONLY, ranked by
