@@ -192,3 +192,24 @@ and the simple market-timing rule (V2) had already failed.
 **Verdict: no ML or rule-based filter turns the BUY rule net-positive out of sample.** Per
 the pre-registration the study stops here: no shadow mode, nothing added to python-service,
 no live change. Any new idea needs a new pre-registration and data this study didn't touch.
+
+## Index trend-following (pre-registered, tested 2026-10-06)
+
+Not a TradeZen signal, but the one idea the ML study's data pointed to (results track the
+market's direction). Rules: [research/index-trend/PREREG.md](research/index-trend/PREREG.md);
+results: [research/index-trend/results.md](research/index-trend/results.md). ₹10L, current
+Indian tax rules, liquid fund at 6% when out of the market.
+
+| Nifty, Jul 2008 → Sep 2026 | After-tax CAGR | Final after tax | Max drawdown |
+|---|---|---|---|
+| Buy & hold index fund | **+10.5%** | **₹61.2L** | −45% |
+| T1: monthly, Nifty > 200-day SMA | +8.3% | ₹43.0L | −24% |
+| T2: daily, ±2% band | +7.3% | ₹36.1L | −24% |
+
+**Verdict: both rejected.** Trend-following roughly halved the worst drawdown, but gave up
+~2.2–3.2 points a year after tax (switching realises gains, often as 20% STCG), and it
+didn't beat a static mix with the same average equity weight (~70%) on return. T1 passed
+only on Sensex 1998–2026, which contains two full bear markets (2000–03, 2008); the Nifty
+data starts mid-2008, after the first 36% of that crash. It works as expensive crash
+insurance that pays off only in long bear markets. **For a long-term investor, a plain
+index fund (or a lower fixed equity share if crashes are the worry) did better.**
