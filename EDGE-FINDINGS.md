@@ -1,6 +1,6 @@
 # TradeZen — Edge Investigation Findings & Honest Verdict
 
-_Last updated: 2026-06-27. This document records the cost-aware, out-of-sample
+_Last updated: 2026-10-06 (ML filter study added; original investigation 2026-06-27). This document records the cost-aware, out-of-sample
 investigation into whether TradeZen's signals have a tradeable edge, so the work is
 preserved and the project is positioned truthfully. **Read this before claiming the
 system makes money, or before risking real capital.**_
@@ -132,6 +132,7 @@ in the liquid universe. (Scratch scripts: `scratchpad/pead_bt*.py`.)
 |---|---|
 | Price-signal composite (reweighted) | No OOS edge; in-sample gradient was overfit |
 | PEAD (earnings drift) | Promising, then failed OOS + monotonicity + recent-period |
+| ML / simple-rule filters on the BUY rule (2026-10-06) | All 4 pre-registered variants rejected — see the ML section below |
 
 **The signal-based, free-data, liquid-NSE path to alpha is exhausted.** Stop tuning; the
 honest conclusion stands.
@@ -152,3 +153,42 @@ These are long shots requiring terrain that's harder to trade and harder to get 
 
 Any new candidate must clear the **same bar this investigation set**: positive **net-of-cost**
 expectancy that **holds out-of-sample** (fresh names + a different period). Nothing less.
+
+## ML trade-filter study (pre-registered, tested 2026-10-06)
+
+Rules fixed before any data: [ML-FILTER-PREREG.md](ML-FILTER-PREREG.md). Dataset: every
+gate-eligible signal, 503 symbols (NIFTY50/NEXT50/MIDCAP150/SMALLCAP100), Oct 2021 → Aug
+2026, exact live gates/verdict/exits + cost model. Test years Y4 (Oct 24–Sep 25) and Y5
+(Oct 25–Aug 26). Scripts and full tables: `research/ml-filter/` (`results/baseline.md`,
+`results/models.md`).
+
+**The BUY rule's results track the market, not stock selection:**
+
+| Year | Nifty | BUY trades | Net R / trade | PF |
+|---|---|---|---|---|
+| Y1 | −3.0% | 1,224 | −0.10 | 0.81 |
+| Y2 | +14.9% | 1,737 | +0.30 | 1.88 |
+| Y3 | +31.4% | 2,169 | +0.26 | 1.67 |
+| Y4 | −4.6% | 1,021 | −0.11 | 0.79 |
+| Y5 | −1.1% | 1,181 | −0.09 | 0.83 |
+
+All gate-eligible signals show the same pattern; the BUY rule's only advantage is lower cost.
+
+**Filters (pass mark: in both Y4 and Y5, net expectancy > 0, PF ≥ 1.3, beat baseline):**
+
+| Variant | Y4 net R (base → filtered) | Y5 net R (base → filtered) | Verdict |
+|---|---|---|---|
+| V1 skip gap-up > 1% | −0.11 → −0.11 | −0.09 → −0.09 | Rejected (no effect) |
+| V2 Nifty > 50-EMA | −0.11 → −0.14 | −0.09 → −0.13 | Rejected (worse) |
+| V3 logistic regression | −0.15 → −0.14 | −0.07 → −0.06 | Rejected (PF 0.74 / 0.88) |
+| V4 LightGBM | −0.15 → −0.13 | −0.07 → −0.04 | Rejected (PF 0.75 / 0.93) |
+
+(V3/V4 baselines apply the overlap rule within the test year only, hence slightly different
+from V1/V2's.) The ML filters improve the BUY rule a little but stay net-negative; AUC on
+BUYs was 0.55–0.58 (0.50 = random). LightGBM's top features were all **Nifty-context**
+(distance to 200/50/20-EMA, 20-day return) — it learned market timing, not stock selection,
+and the simple market-timing rule (V2) had already failed.
+
+**Verdict: no ML or rule-based filter turns the BUY rule net-positive out of sample.** Per
+the pre-registration the study stops here: no shadow mode, nothing added to python-service,
+no live change. Any new idea needs a new pre-registration and data this study didn't touch.
