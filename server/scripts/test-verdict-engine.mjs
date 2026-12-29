@@ -13,6 +13,7 @@ import {
   deriveEntryZone,
   classifySetupType,
   deriveKeyRisks,
+  stopTooTightReason,
 } from '../src/services/verdictEngine.js';
 import { VERDICTS, CONFIDENCE_LEVELS } from '../src/config/constants.js';
 
@@ -43,9 +44,9 @@ function stock(overrides = {}) {
     sector: 'IT',
     earningsTimestamp: null,
     suggestedEntry: 1000,
-    suggestedStopLoss: 970, // risk = 30
-    suggestedTarget1: 1055, // rr = 55/30 = 1.83R (below T1_MIN_R 1.5? no, 1.83 >= 1.5, passes)
-    suggestedTarget2: 1080, // rr = 80/30 = 2.67R (>= RISK_REWARD_MIN 2.0, passes)
+    suggestedStopLoss: 940, // risk = 60 → 6% and 4 ATR (passes the stop-distance floor)
+    suggestedTarget1: 1110, // rr = 110/60 = 1.83R (>= T1_MIN_R 1.5, passes)
+    suggestedTarget2: 1160, // rr = 160/60 = 2.67R (>= RISK_REWARD_MIN 2.0, passes)
     indicators: { atr14: 15, rsi14: 55, volRatio: 1.8, ema20: 990, ema50: 960 },
     ...overrides,
   };
@@ -102,16 +103,16 @@ check('BEAR market → WAIT even with HIGH confidence (never BUY in bear)', () =
 
 // ── 2. Target-geometry floor (ported from parseClaudeResponse) ─────────────────
 check('BUY downgraded to WAIT when target1 < T1_MIN_R (1.5R)', () => {
-  // entry 1000, sl 970 (risk 30), target1 1035 → rrT1 = 35/30 = 1.17R < 1.5R
-  const r = decideVerdict(stock({ suggestedTarget1: 1035 }), BULL_MARKET, gate());
+  // entry 1000, sl 940 (risk 60), target1 1070 → rrT1 = 70/60 = 1.17R < 1.5R
+  const r = decideVerdict(stock({ suggestedTarget1: 1070 }), BULL_MARKET, gate());
   assert.equal(r.verdict, VERDICTS.WAIT);
   assert.equal(r.downgradedFrom, VERDICTS.BUY);
   assert.match(r.downgradeReason, /target1 too close/);
 });
 
 check('BUY downgraded to WAIT when target2 R:R < RISK_REWARD_MIN (2.0R)', () => {
-  // entry 1000, sl 970 (risk 30), target1 1055 (1.83R, passes), target2 1050 (1.67R < 2.0R)
-  const r = decideVerdict(stock({ suggestedTarget2: 1050 }), BULL_MARKET, gate());
+  // entry 1000, sl 940 (risk 60), target1 1110 (1.83R, passes), target2 1100 (1.67R < 2.0R)
+  const r = decideVerdict(stock({ suggestedTarget2: 1100 }), BULL_MARKET, gate());
   assert.equal(r.verdict, VERDICTS.WAIT);
   assert.equal(r.downgradedFrom, VERDICTS.BUY);
   assert.match(r.downgradeReason, /target2 R:R/);
@@ -128,12 +129,51 @@ check('MEDIUM/LOW verdicts are NEVER subject to the geometry-downgrade branch', 
   // Same bad geometry as the T1 case above, but score is MEDIUM — should just be WAIT
   // for score reasons, not carry a downgradedFrom (that only applies to BUY attempts).
   const r = decideVerdict(
-    stock({ suggestedTarget1: 1035 }),
+    stock({ suggestedTarget1: 1070 }),
     BULL_MARKET,
     gate({ scoreConfidence: CONFIDENCE_LEVELS.MEDIUM, compositeScore: 55 })
   );
   assert.equal(r.verdict, VERDICTS.WAIT);
   assert.equal(r.downgradedFrom, undefined);
+});
+
+// ── 2b. Minimum stop distance ──────────────────────────────────────────────────
+// Targets scale with risk, so only the stop distance can fail in these cases.
+const withStop = (stop, atr) => {
+  const risk = 1000 - stop;
+  return stock({
+    suggestedStopLoss: stop,
+    suggestedTarget1: 1000 + 2 * risk,
+    suggestedTarget2: 1000 + 3 * risk,
+    indicators: { atr14: atr, rsi14: 55, volRatio: 1.8, ema20: 990, ema50: 960 },
+  });
+};
+
+check('BUY downgraded when the stop is under 5% away (even if wide in ATRs)', () => {
+  const r = decideVerdict(withStop(960, 10), BULL_MARKET, gate()); // 4%, 4 ATR
+  assert.equal(r.verdict, VERDICTS.WAIT);
+  assert.equal(r.downgradedFrom, VERDICTS.BUY);
+  assert.match(r.downgradeReason, /stop too close: 4% \/ 4 ATR/);
+  assert.doesNotMatch(r.waitCondition, /pullback/);
+});
+
+check('BUY downgraded when the stop is under 2 ATR away (even if over 5%)', () => {
+  const r = decideVerdict(withStop(930, 40), BULL_MARKET, gate()); // 7%, 1.75 ATR
+  assert.equal(r.verdict, VERDICTS.WAIT);
+  assert.match(r.downgradeReason, /stop too close/);
+});
+
+check('stop exactly on both floors still BUYs', () => {
+  assert.equal(decideVerdict(withStop(950, 25), BULL_MARKET, gate()).verdict, VERDICTS.BUY); // 5%, 2 ATR
+});
+
+check('wide stops are not capped', () => {
+  assert.equal(decideVerdict(withStop(800, 25), BULL_MARKET, gate()).verdict, VERDICTS.BUY); // 20%, 8 ATR
+});
+
+check('missing ATR fails the stop-distance floor', () => {
+  assert.match(stopTooTightReason(1000, 900, null), /ATR unavailable/);
+  assert.equal(decideVerdict(withStop(900, null), BULL_MARKET, gate()).verdict, VERDICTS.WAIT);
 });
 
 // ── 3. Determinism — the whole point of the exercise ────────────────────────────

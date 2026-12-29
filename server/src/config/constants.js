@@ -56,6 +56,14 @@ export const RISK_REWARD_MIN = 2.0;
 // fat right tails are where swing expectancy lives. Trades without atr14 keep the legacy
 // behavior (trail to entry at T1, hard T2 close).
 export const T1_MIN_R = 1.5;
+// Minimum stop distance (added 2026-12-29): a BUY must have its stop at least this % below
+// entry AND at least this many ATR(14)s away, or it's downgraded to WAIT. Python's
+// _select_stop_loss takes the nearest support however close it is, so ordinary daily noise
+// was stopping trades out. 5-year replay, 7,512 BUYs, net of costs: stops failing this rule
+// averaged -0.04R vs Nifty, stops passing it +0.11R. Chosen on that same data, so expect
+// less live; raw net R was still slightly negative in the last two years.
+export const MIN_STOP_DISTANCE_PCT = 5;
+export const MIN_STOP_DISTANCE_ATR = 2;
 export const ATR_TRAIL_ENABLED = true;
 export const ATR_TRAIL_MULT = 2.75;
 export const ATR_TRAIL_REPLACES_T2 = true;

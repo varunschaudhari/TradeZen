@@ -89,7 +89,7 @@ These are not configuration options — they are hard-coded requirements that mu
 
 7a. **Sector concentration caps.** `MAX_POSITIONS_PER_SECTOR = 3` and `MAX_SECTOR_DEPLOYED_PCT = 25` (of capital) — checked when a BUY is saved and re-checked at auto-open. Added after the book once sat 59% in financials with the position-count cap alone.
 
-8. **BUY verdict requires HIGH score confidence.** `decideVerdict()` in `verdictEngine.js` only returns BUY when the composite score reaches the HIGH band (`SCORE_HIGH_CONFIDENCE = 40`; MEDIUM band starts at `SCORE_MEDIUM_CONFIDENCE = 30` — recalibrated 2026-08-28 from 60/50, see the `constants.js` comment); MEDIUM → WAIT, LOW → SKIP, and BEAR market mode blocks BUY outright. The T1_MIN_R / RISK_REWARD_MIN target-geometry floor downgrades any BUY whose levels are too tight. Deterministic — enforced in code.
+8. **BUY verdict requires HIGH score confidence.** `decideVerdict()` in `verdictEngine.js` only returns BUY when the composite score reaches the HIGH band (`SCORE_HIGH_CONFIDENCE = 40`; MEDIUM band starts at `SCORE_MEDIUM_CONFIDENCE = 30` — recalibrated 2026-08-28 from 60/50, see the `constants.js` comment); MEDIUM → WAIT, LOW → SKIP, and BEAR market mode blocks BUY outright. The T1_MIN_R / RISK_REWARD_MIN target-geometry floor downgrades any BUY whose levels are too tight, and (since 2026-12-29) so does a stop closer than `MIN_STOP_DISTANCE_PCT` (5%) or `MIN_STOP_DISTANCE_ATR` (2× ATR14) below entry. Deterministic — enforced in code.
 
 9. **All secrets in `.env` files.** `.env` files are in `.gitignore`. Never hardcode API keys, bot tokens, or passwords.
 
@@ -359,6 +359,8 @@ MAX_POSITIONS_PER_SECTOR = 3        // portfolio-level guard, checked at BUY-sav
 MAX_SECTOR_DEPLOYED_PCT = 25        // % of capital, same sector — the book once sat 59% in financials
 DEPLOYMENT_CAP_BY_MODE = { BULL: 80, MIXED: 65, CAUTION: 50, BEAR: 20 } // min() with MAX_CAPITAL_DEPLOYED_PCT
 T1_MIN_R = 1.5                      // BUY downgraded to WAIT if target1 < 1.5× risk
+MIN_STOP_DISTANCE_PCT = 5           // BUY downgraded to WAIT if the stop is closer than this % ...
+MIN_STOP_DISTANCE_ATR = 2           // ... or closer than this many ATR(14)s (needs both)
 ATR_TRAIL_MULT = 2.75               // post-T1 stop trails to hwm − this × ATR(14)
 ```
 

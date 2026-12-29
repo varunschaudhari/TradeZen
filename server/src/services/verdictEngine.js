@@ -19,6 +19,9 @@
  *   them). The T1_MIN_R / RISK_REWARD_MIN target-geometry floor is ported verbatim from
  *   parseClaudeResponse so the QUALITY_DOWNGRADE discipline-ledger path keeps working.
  *
+ *   The same floor also enforces a minimum stop distance (MIN_STOP_DISTANCE_PCT / _ATR,
+ *   added 2026-12-29): stops inside normal daily noise get the BUY downgraded.
+ *
  *   Returns the exact result shape callClaudeAPI used to return, so signalManager's
  *   buildSignalDoc and scanPipeline's processCandidate consume it unchanged.
  *   tokensUsed/costInr are always 0 — kept for Signal schema continuity.
@@ -32,6 +35,8 @@
 
 import {
   CONFIDENCE_LEVELS,
+  MIN_STOP_DISTANCE_ATR,
+  MIN_STOP_DISTANCE_PCT,
   PROXIMITY_52W_HIGH_PCT,
   RISK_REWARD_MIN,
   RSI_MAX,
@@ -116,6 +121,24 @@ export function deriveKeyRisks(stockData, marketData, gateResult) {
     risks.push(`Volume ${round2(ind.volRatio)}× below the ${VOLUME_RATIO_MIN}× confirmation bar`);
   }
   return risks.slice(0, 4);
+}
+
+/**
+ * Why a stop is too close to entry, or null if it's far enough (pure). It must clear both
+ * the % floor and the ATR floor. Without an ATR the noise level is unknown, so it fails.
+ *
+ * @param {number} entry - Entry price the risk is measured from (entryZone.high)
+ * @param {number} stopLoss - Stop price, below entry
+ * @param {number|null} atr - ATR(14), absolute ₹
+ * @returns {string|null}
+ */
+export function stopTooTightReason(entry, stopLoss, atr) {
+  if (!(atr > 0)) return 'stop distance cannot be checked: ATR unavailable';
+  const risk = entry - stopLoss;
+  const pct = (risk / entry) * 100;
+  const atrs = risk / atr;
+  if (pct >= MIN_STOP_DISTANCE_PCT && atrs >= MIN_STOP_DISTANCE_ATR) return null;
+  return `stop too close: ${round2(pct)}% / ${round2(atrs)} ATR below entry (need ≥ ${MIN_STOP_DISTANCE_PCT}% and ≥ ${MIN_STOP_DISTANCE_ATR} ATR)`;
 }
 
 /** Templated 2–4 sentence summary — states what the numbers say, no more. */
@@ -217,8 +240,11 @@ export const decideVerdict = (stockData, marketData, gateResult) => {
   // ── Target-geometry floor on BUYs (ported verbatim from parseClaudeResponse) ──
   if (result.verdict === VERDICTS.BUY) {
     let downgradeReason = null;
+    const stopReason = rrT1 != null ? stopTooTightReason(entryZone.high, stopLoss, atr) : null;
     if (rrT1 == null) {
       downgradeReason = 'incomplete or invalid trade levels (entry/stop/target1)';
+    } else if (stopReason) {
+      downgradeReason = stopReason;
     } else if (rrT1 < T1_MIN_R) {
       downgradeReason = `target1 too close: ${rrT1}R < ${T1_MIN_R}R minimum`;
     } else if (rrT2 != null && rrT2 < RISK_REWARD_MIN) {
@@ -234,7 +260,10 @@ export const decideVerdict = (stockData, marketData, gateResult) => {
       result.verdict = VERDICTS.WAIT;
       result.downgradedFrom = VERDICTS.BUY;
       result.downgradeReason = downgradeReason;
-      result.waitCondition = `Setup geometry too tight (${downgradeReason}) — wait for a pullback entry or a cleaner level structure`;
+      // A pullback entry would bring a tight stop closer still, so don't suggest one here.
+      result.waitCondition = stopReason
+        ? `Setup geometry too tight (${downgradeReason}) — wait for a structure with support further below entry`
+        : `Setup geometry too tight (${downgradeReason}) — wait for a pullback entry or a cleaner level structure`;
     }
   }
 
