@@ -46,7 +46,25 @@ import {
   sendEveningSummary,
   sendWeeklyReport,
   sendDecisionQualityReport,
+  sendInvestingCheckup,
 } from '../services/notifier.js';
+import InvestmentFund from '../models/InvestmentFund.js';
+import InvestmentPlan from '../models/InvestmentPlan.js';
+import { buildInvestingSummary } from '../services/investing.js';
+
+/** JOB 19 body — one checkup per user who holds funds and hasn't disabled reminders. */
+async function runInvestingCheckups() {
+  const holders = await InvestmentFund.distinct('userId');
+  const optedOut = new Set(
+    (await InvestmentPlan.find({ remindersEnabled: false }).select('userId').lean()).map((p) => String(p.userId))
+  );
+  for (const userId of holders) {
+    if (optedOut.has(String(userId))) continue;
+    await sendInvestingCheckup(await buildInvestingSummary(userId), userId).catch((e) =>
+      logger.error('investing checkup failed', { userId, error: e.message })
+    );
+  }
+}
 
 /**
  * Wrap a cron handler so a failure is logged, never crashing the scheduler.
@@ -400,5 +418,17 @@ export const startScheduler = () => {
     })
   );
 
-  logger.info('Scheduler registered: 18 cron jobs (main scan every ' + interval + ' min, position monitor every 2 min, entry watch every ' + ENTRY_WATCH_INTERVAL_MINUTES + ' min, intraday scan every 5 min in window, own intraday-prep shortlist)');
+  // JOB 19 — Year-end investing checkup (9:30 AM IST = 4:00 UTC on 15 Feb, 15 Mar, 25 Mar):
+  // tax-free LTCG harvest plan + rebalance + fund-cost warnings, so the harvest happens
+  // before the 31 March FY end. Only users who hold funds and haven't turned reminders off.
+  cron.schedule(
+    '0 4 15 2,3 *',
+    job('investing-checkup', runInvestingCheckups)
+  );
+  cron.schedule(
+    '0 4 25 3 *',
+    job('investing-checkup-final', runInvestingCheckups)
+  );
+
+  logger.info('Scheduler registered: 19 cron jobs (main scan every ' + interval + ' min, position monitor every 2 min, entry watch every ' + ENTRY_WATCH_INTERVAL_MINUTES + ' min, intraday scan every 5 min in window, own intraday-prep shortlist, year-end investing checkup)');
 };

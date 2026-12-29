@@ -135,6 +135,11 @@ const NAV_SECTIONS = [
         d: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 17a5 5 0 100-10 5 5 0 000 10zM12 13a1 1 0 100-2 1 1 0 000 2z',
       },
       {
+        path: '/investing',
+        label: 'Investing',
+        d: 'M3 21h18M5 21V10m4 11V6m4 15v-8m4 8V3m4 18v-5',
+      },
+      {
         path: '/trade-ledger',
         label: 'Trade Ledger',
         d: 'M3.75 5.25h16.5m-16.5 4.5h16.5m-16.5 4.5h16.5m-16.5 4.5h16.5',

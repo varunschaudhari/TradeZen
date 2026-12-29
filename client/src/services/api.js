@@ -120,6 +120,19 @@ export const goalApi = {
   getProgress: () => api.get('/api/goal/progress'),
 };
 
+export const investingApi = {
+  summary:      ()         => api.get('/api/investing/summary'),
+  savePlan:     (data)     => api.put('/api/investing/plan', data),
+  searchSchemes:(q)        => api.get('/api/investing/schemes', { params: { q } }),
+  addFund:      (data)     => api.post('/api/investing/funds', data),
+  updateFund:   (id, data) => api.patch(`/api/investing/funds/${id}`, data),
+  removeFund:   (id)       => api.delete(`/api/investing/funds/${id}`),
+  transactions: (params)   => api.get('/api/investing/transactions', { params }),
+  addTxn:       (data)     => api.post('/api/investing/transactions', data),
+  removeTxn:    (id)       => api.delete(`/api/investing/transactions/${id}`),
+  logHarvest:   (data)     => api.post('/api/investing/harvest/log', data),
+};
+
 export const stocksApi = {
   getAll:      (params) => api.get('/api/stocks', { params }),
   getStats:    ()       => api.get('/api/stocks/stats'),

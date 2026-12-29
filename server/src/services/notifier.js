@@ -1119,3 +1119,64 @@ export const sendWeeklyReport = async (data, userId) => {
   ]);
   logger.info('Weekly report sent', { userId });
 };
+
+// ── Year-end investing checkup (long-term index-fund holdings) ─────────────────────────
+// Fired mid-Feb / mid-Mar / 25-Mar by the scheduler so the tax-free LTCG harvest happens
+// before 31 March. `summary` is buildInvestingSummary() output.
+const mdSafe = (s) => String(s).replace(/[_*[\]`]/g, '');
+const htmlSafe = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+export const sendInvestingCheckup = async (summary, userId) => {
+  const { fy, tax, harvest, rebalance, funds } = summary;
+  const highWarnings = funds.flatMap((f) =>
+    f.warnings.filter((w) => w.level !== 'INFO').map((w) => `${f.fund.name}: ${w.message}`)
+  );
+  const harvestLines = harvest.actions.map(
+    (a) => `• Sell ${a.sellUnits} units of ${a.name} (~${fmtINR(a.sellAmount)}), buy back the same day → ${fmtINR(a.gain)} gain tax-free, saves ${fmtINR(a.taxSaved)}`
+  );
+  const rebalanceText =
+    rebalance.status === 'IN_BAND'
+      ? `Equity ${rebalance.equityPct}% vs target ${rebalance.targetEquityPct}% — within band, no action.`
+      : rebalance.status === 'NO_DATA'
+        ? 'No priced holdings yet.'
+        : `Equity ${rebalance.equityPct}% vs target ${rebalance.targetEquityPct}% — ${
+            rebalance.method === 'REDIRECT_SIP'
+              ? `redirect new SIP money (${fmtINR(rebalance.newMoneyNeeded)}, ~${Math.ceil(rebalance.sipMonths)} months)`
+              : `switch about ${fmtINR(rebalance.moveAmount)}`
+          } to the ${rebalance.status === 'EQUITY_OVERWEIGHT' ? 'liquid/debt' : 'equity'} side.`;
+
+  const tg = [
+    `🧾 *${fy.label} INVESTING CHECKUP* — FY ends ${fy.end}`,
+    '',
+    `Tax-free LTCG room left: *${fmtINR(tax.harvestCapacityInr)}* (used ${fmtINR(tax.exemptionUsed)} of ₹1,25,000)`,
+    harvestLines.length ? '*Harvest before 31 March:*' : 'Nothing to harvest — no long-term gains available within the room.',
+    ...harvestLines.map(mdSafe),
+    harvest.actions.length ? `Total tax saved: *${fmtINR(harvest.totalTaxSaved)}*` : '',
+    '',
+    `*Rebalance:* ${rebalanceText}`,
+    highWarnings.length ? `\n⚠️ *Fund costs:*\n${highWarnings.map((w) => `• ${mdSafe(w)}`).join('\n')}` : '',
+    '',
+    '_Do the sell and buy-back at your broker/AMC, then log it on the Investing page. Not tax advice — confirm with a CA._',
+  ]
+    .filter((l) => l !== '')
+    .join('\n');
+
+  const html = htmlWrap(
+    `🧾 ${fy.label} Investing Checkup`,
+    `<table>
+       ${row('Tax-free LTCG room left', fmtINR(tax.harvestCapacityInr))}
+       ${row('Exemption used', `${fmtINR(tax.exemptionUsed)} of ₹1,25,000`)}
+       ${row('Tax saved by harvesting', fmtINR(harvest.totalTaxSaved))}
+       ${row('Rebalance', htmlSafe(rebalanceText))}
+     </table>
+     ${harvestLines.length ? `<p><strong>Harvest before 31 March:</strong><br>${harvestLines.map(htmlSafe).join('<br>')}</p>` : ''}
+     ${highWarnings.length ? `<p><strong>Fund costs:</strong><br>${highWarnings.map(htmlSafe).join('<br>')}</p>` : ''}
+     <p style="color:#94a3b8;font-size:12px">Do the sell and buy-back at your broker/AMC, then log it on the Investing page. Not tax advice — confirm with a CA.</p>`
+  );
+
+  await Promise.all([
+    sendTelegram(tg, userId),
+    sendEmail({ subject: `🧾 ${fy.label} investing checkup — ${fmtINR(harvest.totalTaxSaved)} tax to save`, html }, userId),
+  ]);
+  logger.info('Investing checkup sent', { userId, fy: fy.label, actions: harvest.actions.length });
+};

@@ -592,3 +592,26 @@ export const WEEKLY_TRENDS = Object.freeze({
 export const CLIENT_URL = process.env.CLIENT_URL ?? 'http://localhost:3001';
 export const PYTHON_SERVICE_URL = process.env.PYTHON_SERVICE_URL ?? 'http://localhost:8001';
 export const SERVER_VERSION = '1.0.0';
+
+// ── Long-term investing (index-fund holdings, 2026-10-06) ─────────────────────────────
+// Tracking + tax/rebalance arithmetic only — never places orders, never touches the signal
+// pipeline. Tax figures are the rules in force for FY2024-25 onward (Sec 112A/111A).
+export const ASSET_CLASSES = Object.freeze({
+  EQUITY: 'EQUITY', // equity-oriented: index funds, equity ETFs (≥65% domestic equity)
+  LIQUID: 'LIQUID',
+  DEBT: 'DEBT',
+  OTHER: 'OTHER', // hybrid, gold, international FoF — own tax rules, never harvested
+});
+export const FUND_TXN_TYPES = Object.freeze({ BUY: 'BUY', SELL: 'SELL' });
+export const FUND_PLAN_TYPES = Object.freeze({ DIRECT: 'DIRECT', REGULAR: 'REGULAR', UNKNOWN: 'UNKNOWN' });
+export const LTCG_EXEMPTION_INR = 125000; // per financial year, across all equity LTCG
+export const LTCG_RATE_PCT = 12.5;
+export const STCG_RATE_PCT = 20;
+export const EQUITY_LT_HOLDING_MONTHS = 12; // held MORE than 12 months → long-term
+export const GRANDFATHER_CUTOFF_DATE = '2018-02-01'; // lots bought before need FMV-adjusted cost
+export const FUND_MAX_TER_PCT = Object.freeze({ EQUITY: 0.3, LIQUID: 0.3 }); // warn above (Nifty 50 index funds ~0.1–0.2%)
+export const DEFAULT_TARGET_EQUITY_PCT = 70;
+export const DEFAULT_REBALANCE_BAND_PCT = 5; // act only when equity share drifts > ±5 pts
+export const REBALANCE_SIP_MONTHS_MAX = 6; // fix drift with new money if it takes ≤ 6 months of SIP
+export const AMFI_NAV_URL = 'https://www.amfiindia.com/spages/NAVAll.txt';
+export const AMFI_NAV_CACHE_HOURS = 6;

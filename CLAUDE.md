@@ -501,6 +501,29 @@ CSS utility classes in `client/src/index.css`: `.card`, `.badge-buy`, `.badge-wa
 
 ---
 
+## Long-term investing module (index-fund holdings, added 2026-10-06)
+
+Separate from the signal pipeline: it never reads or writes Signal/Trade/Config and never places
+orders. It exists because the edge studies (EDGE-FINDINGS.md) found a plain Nifty index fund beat
+every tested strategy, so this page helps the user hold one cheaply and tax-efficiently.
+
+- **Page** `client/src/pages/Investing.jsx` (`/investing`, Analytics nav). **API** `routes/investing.js` →
+  `/api/investing/{summary, plan, schemes, funds, transactions, harvest/log}`.
+- **Models** `InvestmentPlan` (target equity %, rebalance band, LTCG booked elsewhere this FY,
+  reminders), `InvestmentFund` (AMFI scheme code, asset class, plan/option type, expense ratio,
+  SIP), `InvestmentTxn` (BUY/SELL with date `YYYY-MM-DD`, units, NAV).
+- **Logic** `services/investing.js`: lots are rebuilt FIFO from transactions (same-day SELL before
+  BUY, so a harvest consumes old lots); long-term = held MORE than 12 months; FY tax set-off;
+  `harvestPlan()` fills the ₹1.25L LTCG exemption without selling into short-term lots;
+  `rebalanceAdvice()` prefers redirecting SIP money over selling; `fundWarnings()` flags Regular
+  plans, IDCW, high expense ratio, pre-2018 lots. NAVs come from AMFI's `NAVAll.txt` (cached 6h,
+  last NAV stored on the fund as fallback). Constants live in `constants.js` (long-term investing block).
+- **JOB 19** (`investing-checkup`): 15 Feb, 15 Mar, 25 Mar at 9:30 IST → `sendInvestingCheckup()`
+  per user with funds and reminders on.
+- **Tests:** `node scripts/test-investing.mjs` (pure functions, no DB/network).
+
+---
+
 ## What does NOT exist (intentional gaps)
 
 - **No authentication.** The API has no auth middleware. Adding JWT is the logical next step.
