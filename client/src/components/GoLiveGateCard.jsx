@@ -8,6 +8,30 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 
+const STRATEGY_TITLES = {
+  ORB: 'Intraday ORB',
+  VWAP_REVERSION: 'Intraday VWAP reversion',
+  MOMENTUM_CONTINUATION: 'Intraday momentum continuation',
+};
+
+/**
+ * Intraday lanes to show: each strategy on its own record (never blended). The headline
+ * strategy always shows; the others appear once they have a settled result. Falls back to
+ * the single `intraday` lane for a server that predates the per-strategy split.
+ */
+const intradayLanes = (gate) => {
+  if (!gate.intradayByStrategy) {
+    return gate.intraday ? [{ key: 'intraday', title: 'Intraday ORB (experimental)', lane: gate.intraday }] : [];
+  }
+  return Object.values(gate.intradayByStrategy)
+    .filter((l) => l.strategy === gate.intraday?.strategy || l.stats?.sample > 0)
+    .map((l) => ({
+      key: l.strategy,
+      title: `${STRATEGY_TITLES[l.strategy] ?? `Intraday ${l.strategy}`} (experimental)`,
+      lane: l,
+    }));
+};
+
 const GateLane = ({ title, lane }) => {
   if (!lane) return null;
   return (
@@ -51,18 +75,24 @@ const GoLiveGateCard = ({ gate }) => {
         Real money is justified only when a lane passes every check — all results judged
         NET of estimated charges and slippage. Passing certifies the evidence is consistent
         with a cost-surviving edge; it is still not a guarantee. Do not loosen a threshold
-        to make it pass.
+        to make it pass. Each intraday strategy is judged on its own record.
       </p>
       <div className="flex flex-wrap gap-8">
         <GateLane title="Swing (delivery)" lane={gate.swing} />
-        <GateLane title="Intraday ORB (experimental)" lane={gate.intraday} />
+        {intradayLanes(gate).map(({ key, title, lane }) => (
+          <GateLane key={key} title={title} lane={lane} />
+        ))}
       </div>
     </div>
   );
 };
 
 GoLiveGateCard.propTypes = {
-  gate: PropTypes.shape({ swing: PropTypes.object, intraday: PropTypes.object }),
+  gate: PropTypes.shape({
+    swing: PropTypes.object,
+    intraday: PropTypes.object,
+    intradayByStrategy: PropTypes.objectOf(PropTypes.object),
+  }),
 };
 
 export default GoLiveGateCard;

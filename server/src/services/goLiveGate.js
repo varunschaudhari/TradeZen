@@ -19,11 +19,23 @@ import Config from '../models/Config.js';
 import MarketState from '../models/MarketState.js';
 import IntradaySignal from '../models/IntradaySignal.js';
 import Trade from '../models/Trade.js';
-import { TRADE_STATUSES } from '../config/constants.js';
+import { TRADE_STATUSES, INTRADAY_SETUP_TYPES } from '../config/constants.js';
 import { netAfterCosts } from './tradingCosts.js';
 import { fetchOhlcv } from './pythonBridge.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
+
+// Intraday scanner strategies, each judged on its OWN record (split 2026-11-16). A
+// blended record let one strategy's losses hide another's edge: ORB was +₹784 over 16
+// trades while MOMENTUM_CONTINUATION went 0/5 for −₹2,802, and the blend failed the gate.
+// Go-live is a per-strategy decision, so the evidence has to be per-strategy too.
+// MANUAL (discretionary) logs are excluded from every strategy.
+export const INTRADAY_GATE_STRATEGIES = Object.freeze(
+  INTRADAY_SETUP_TYPES.filter((s) => s !== 'MANUAL')
+);
+// The strategy reported as the headline `intraday` lane — the one the intraday evidence
+// window (MarketState.dataCollectionStartedAt) was last reset for (ORB_REL_VOLUME_MIN cutover).
+export const PRIMARY_INTRADAY_STRATEGY = 'ORB';
 
 // Gate thresholds — change only with a written reason; loosening a gate to pass it
 // defeats its entire purpose.
@@ -201,12 +213,42 @@ export function buildSwingLane(trades, capital, niftyBars) {
 }
 
 /**
+ * One intraday strategy's lane: the shared evidence checks plus alert latency (pure).
+ *
+ * @param {Array<{ paperPnl:number, settledAt:Date, sessionDate:string, alertLatencyMs:number }>} settled
+ *   Settled scanner signals of a single strategy (paperPnl is already net)
+ * @param {number} capital - Reference capital for drawdown %
+ * @returns {{ pass:boolean, checks:object[], stats:object }}
+ */
+export function buildIntradayLane(settled, capital) {
+  const results = settled.map((s) => ({ net: s.paperPnl ?? 0, at: s.settledAt ?? s.sessionDate }));
+  // Intraday paper capital is the ORB virtual container, but drawdown vs the same
+  // reference capital keeps the two lanes comparable on one scale.
+  const stats = computeEvidenceStats(results, capital);
+  const latencies = settled.filter((s) => s.alertLatencyMs != null);
+  const avgLatencySec = latencies.length
+    ? Math.round(latencies.reduce((s, x) => s + x.alertLatencyMs, 0) / latencies.length / 1000)
+    : null;
+  const checks = [
+    ...evidenceChecks(stats),
+    check(
+      'latency', 'Avg alert latency (sec)', avgLatencySec,
+      `≤ ${GATE_THRESHOLDS.MAX_AVG_ALERT_LATENCY_SEC}`,
+      avgLatencySec != null && avgLatencySec <= GATE_THRESHOLDS.MAX_AVG_ALERT_LATENCY_SEC
+    ),
+  ];
+  return { pass: checks.every((c) => c.pass), checks, stats: { ...stats, avgLatencySec } };
+}
+
+/**
  * Evaluate both lanes against the gate. Never throws — DB errors surface as a
  * zero-evidence gate (all checks failing), which is the safe answer.
  *
  * @param {string} userId - Swing lane is this user's own paper-trading record;
  *   intraday stays shared (its own global evidence window, not per-user).
- * @returns {Promise<{ swing:object, intraday:object, thresholds:object }>}
+ * @returns {Promise<{ swing:object, intraday:object, intradayByStrategy:object, thresholds:object }>}
+ *   `intraday` is the PRIMARY_INTRADAY_STRATEGY lane; `intradayByStrategy` has one lane
+ *   (with a `strategy` field) per INTRADAY_GATE_STRATEGIES entry.
  */
 export const evaluateGoLiveGate = async (userId) => {
   const [config, marketState] = await Promise.all([
@@ -245,44 +287,36 @@ export const evaluateGoLiveGate = async (userId) => {
     niftyBars
   );
 
-  // ── Intraday lane: settled ORB paper trades (paperPnl is already net) + latency ──
-  // Scanner evidence only: MANUAL (discretionary) intraday logs are a different
-  // strategy and must not inflate or dilute the ORB go-live case.
+  // ── Intraday: one lane PER STRATEGY over settled scanner paper trades ──
+  // MANUAL (discretionary) logs are excluded. A doc without `source` predates the field
+  // and counts as ORB, the schema default.
   const settled = await IntradaySignal.find({
     exitReason: { $ne: null },
     source: { $ne: 'MANUAL' },
     ...intradayWindowFilter,
   })
-    .select('paperPnl settledAt alertLatencyMs sessionDate')
+    .select('source paperPnl settledAt alertLatencyMs sessionDate')
     .lean()
     .catch(() => []);
-  const intradayResults = settled.map((s) => ({
-    net: s.paperPnl ?? 0,
-    at: s.settledAt ?? s.sessionDate,
-  }));
-  // Intraday paper capital is the ORB virtual container, but drawdown vs the same
-  // reference capital keeps the two lanes comparable on one scale.
-  const intradayStats = computeEvidenceStats(intradayResults, capital);
-  const latencies = settled.filter((s) => s.alertLatencyMs != null);
-  const avgLatencySec = latencies.length
-    ? Math.round(latencies.reduce((s, x) => s + x.alertLatencyMs, 0) / latencies.length / 1000)
-    : null;
-  const intradayChecks = [
-    ...evidenceChecks(intradayStats),
-    check(
-      'latency', 'Avg alert latency (sec)', avgLatencySec,
-      `≤ ${GATE_THRESHOLDS.MAX_AVG_ALERT_LATENCY_SEC}`,
-      avgLatencySec != null && avgLatencySec <= GATE_THRESHOLDS.MAX_AVG_ALERT_LATENCY_SEC
-    ),
-  ];
+  const intradayByStrategy = Object.fromEntries(
+    INTRADAY_GATE_STRATEGIES.map((strategy) => [
+      strategy,
+      {
+        strategy,
+        ...buildIntradayLane(
+          settled.filter((s) => (s.source ?? PRIMARY_INTRADAY_STRATEGY) === strategy),
+          capital
+        ),
+      },
+    ])
+  );
 
   return {
     swing,
-    intraday: {
-      pass: intradayChecks.every((c) => c.pass),
-      checks: intradayChecks,
-      stats: { ...intradayStats, avgLatencySec },
-    },
+    // Headline intraday lane = the primary strategy alone (never a blend). Kept under
+    // `intraday` so existing consumers read a single, honest lane.
+    intraday: intradayByStrategy[PRIMARY_INTRADAY_STRATEGY],
+    intradayByStrategy,
     thresholds: GATE_THRESHOLDS,
     windowStart,
     intradayWindowStart,

@@ -139,6 +139,12 @@ Both lanes count **system decisions only**: `source: 'MANUAL'` records (hand-log
 discretionary — no signal behind them) are excluded, since they say nothing about whether the
 scanner has an edge. Intraday always did this; swing adopted it 2026-10-01.
 
+Intraday is judged **per strategy** (since 2026-11-16): `intradayByStrategy` has one lane each
+for ORB, VWAP_REVERSION and MOMENTUM_CONTINUATION, and the headline `intraday` lane is ORB
+alone (`PRIMARY_INTRADAY_STRATEGY`). The old blended lane let MOMENTUM_CONTINUATION's 0/5
+(−₹2,802) fail the gate while ORB was +₹784 over 16. The weekly digest's time-stop shadow
+line is split the same way. All strategies share the `MarketState.dataCollectionStartedAt` window.
+
 `Config.dataCollectionStartedAt` is the evidence-window cutoff — trades/signals created
 before it are excluded from the gate's stats entirely. Set this whenever a clean observation
 period begins (e.g. after a data-recovery event, or after a prototype strategy is replaced),

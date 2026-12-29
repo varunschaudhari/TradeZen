@@ -880,9 +880,10 @@ export const sendWatchlistPrep = async (data) => {
  * @param {object} report - getDecisionQualityReport() output
  * @param {string} userId
  * @param {object} [extras]
- * @param {object|null} [extras.goLiveGate] - evaluateGoLiveGate() output (swing + intraday lanes)
- * @param {{ n:number, fired:number, officialPnl:number, shadowPnl:number }|null} [extras.timeStopShadow]
- *   - summarizeTimeStopShadow() output
+ * @param {object|null} [extras.goLiveGate] - evaluateGoLiveGate() output (swing lane +
+ *   one intraday lane per strategy)
+ * @param {{ n:number, fired:number, officialPnl:number, shadowPnl:number, byStrategy?:object }|null} [extras.timeStopShadow]
+ *   - summarizeTimeStopShadow() output (reported per strategy when byStrategy is present)
  * @returns {Promise<void>}
  */
 export const sendDecisionQualityReport = async (report, userId, { goLiveGate = null, timeStopShadow = null } = {}) => {
@@ -896,9 +897,26 @@ export const sendDecisionQualityReport = async (report, userId, { goLiveGate = n
     const failing = lane.checks.filter((c) => !c.pass).map((c) => `${c.key} ${c.actual ?? 'n/a'} (need ${c.required})`);
     return `⏳ ${failing.join(', ')}`;
   };
-  const shadowText = timeStopShadow?.n
-    ? `₹${timeStopShadow.shadowPnl} vs official ₹${timeStopShadow.officialPnl} over ${timeStopShadow.n} trades (fired ${timeStopShadow.fired})`
-    : '';
+  // Intraday strategies are judged separately — never one blended line. Readable names, not
+  // enum keys: Telegram legacy Markdown would read MOMENTUM_CONTINUATION's `_` as italics.
+  const strategyName = (s) =>
+    ({ ORB: 'ORB', VWAP_REVERSION: 'VWAP reversion', MOMENTUM_CONTINUATION: 'Momentum' })[s] ?? s;
+  // The primary strategy always gets a line; the others once they have settled results.
+  const intradayLanes = goLiveGate?.intradayByStrategy
+    ? Object.values(goLiveGate.intradayByStrategy)
+        .filter((l) => l.strategy === goLiveGate.intraday?.strategy || l.stats.sample > 0)
+        .map((l) => ({ label: `intraday ${strategyName(l.strategy)}`, lane: l }))
+    : [{ label: 'intraday', lane: goLiveGate?.intraday }];
+  const shadowGroups = timeStopShadow?.byStrategy
+    ? Object.entries(timeStopShadow.byStrategy)
+    : [['', timeStopShadow ?? {}]];
+  const shadowText = shadowGroups
+    .filter(([, s]) => s.n)
+    .map(
+      ([strategy, s]) =>
+        `${strategy ? `${strategyName(strategy)} ` : ''}₹${s.shadowPnl} vs official ₹${s.officialPnl} over ${s.n} trades (fired ${s.fired})`
+    )
+    .join('; ');
   const conf = sc.byConfidence ?? {};
   const confLine = (k) => {
     const g = conf[k];
@@ -923,7 +941,7 @@ export const sendDecisionQualityReport = async (report, userId, { goLiveGate = n
     `Signals: ${sc.signalsConsidered ?? 0} (resolved ${sc.resolved ?? 0}, open ${sc.open ?? 0})`,
     `Paper trades: ${tb.closedTrades ?? 0}`,
     `Go-live swing: ${laneStatus(goLiveGate?.swing)}`,
-    `Go-live intraday: ${laneStatus(goLiveGate?.intraday)}`,
+    ...intradayLanes.map(({ label, lane }) => `Go-live ${label}: ${laneStatus(lane)}`),
     shadowText ? `Time-stop shadow: ${shadowText}` : '',
     decay.length ? `⚠️ Decay: ${decay.map((f) => `${f.key} ${f.winRate}%`).join(', ')}` : '',
   ]
@@ -945,7 +963,7 @@ export const sendDecisionQualityReport = async (report, userId, { goLiveGate = n
            ${row('Signals (resolved/open)', `${sc.resolved ?? 0} / ${sc.open ?? 0} of ${sc.signalsConsidered ?? 0}`)}
            ${row('Paper trades', tb.closedTrades ?? 0)}
            ${row('Go-live (swing)', laneStatus(goLiveGate?.swing))}
-           ${row('Go-live (intraday)', laneStatus(goLiveGate?.intraday))}
+           ${intradayLanes.map(({ label, lane }) => row(`Go-live (${label})`, laneStatus(lane))).join('')}
            ${shadowText ? row('Time-stop shadow', shadowText) : ''}
            ${decay.length ? row('Decay flags', decay.map((f) => `${f.key} ${f.winRate}%`).join(', ')) : ''}
          </table>

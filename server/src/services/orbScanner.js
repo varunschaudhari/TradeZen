@@ -763,20 +763,28 @@ export const remindSquareOff = async () => {
 /**
  * Forward evidence for the SHADOW INTRADAY_TIME_STOP rule: official vs shadow net P&L over
  * every settled scanner signal that carries a shadow result (reported in the weekly digest).
+ * Split per strategy (2026-11-16): the promote decision is per strategy, and the blended
+ * total was mostly MOMENTUM_CONTINUATION stops the time stop cut short, not ORB.
  *
- * @returns {Promise<{ n: number, fired: number, officialPnl: number, shadowPnl: number }>}
+ * @returns {Promise<{ n: number, fired: number, officialPnl: number, shadowPnl: number,
+ *   byStrategy: Object<string, { n: number, fired: number, officialPnl: number, shadowPnl: number }> }>}
  */
 export const summarizeTimeStopShadow = async () => {
   const rows = await IntradaySignal.find({
     source: { $ne: 'MANUAL' },
     'shadowTimeStop.paperPnl': { $ne: null },
   })
-    .select('paperPnl shadowTimeStop')
+    .select('source paperPnl shadowTimeStop')
     .lean();
-  return {
-    n: rows.length,
-    fired: rows.filter((r) => r.shadowTimeStop.exitReason === 'TIME_STOP').length,
-    officialPnl: round2(rows.reduce((s, r) => s + (r.paperPnl ?? 0), 0)),
-    shadowPnl: round2(rows.reduce((s, r) => s + r.shadowTimeStop.paperPnl, 0)),
-  };
+  const summarize = (group) => ({
+    n: group.length,
+    fired: group.filter((r) => r.shadowTimeStop.exitReason === 'TIME_STOP').length,
+    officialPnl: round2(group.reduce((s, r) => s + (r.paperPnl ?? 0), 0)),
+    shadowPnl: round2(group.reduce((s, r) => s + r.shadowTimeStop.paperPnl, 0)),
+  });
+  const byStrategy = {};
+  for (const strategy of new Set(rows.map((r) => r.source ?? 'ORB'))) {
+    byStrategy[strategy] = summarize(rows.filter((r) => (r.source ?? 'ORB') === strategy));
+  }
+  return { ...summarize(rows), byStrategy };
 };
