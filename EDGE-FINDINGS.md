@@ -132,6 +132,7 @@ in the liquid universe. (Scratch scripts: `scratchpad/pead_bt*.py`.)
 |---|---|
 | Price-signal composite (reweighted) | No OOS edge; in-sample gradient was overfit |
 | PEAD (earnings drift) | Promising, then failed OOS + monotonicity + recent-period |
+| Promoter open-market buying (2026-10-06) | Worked 2016–20, faded 2021–26, negative in the latest year; dose-response inverted — see below |
 
 **The signal-based, free-data, liquid-NSE path to alpha is exhausted.** Stop tuning; the
 honest conclusion stands.
@@ -152,3 +153,28 @@ These are long shots requiring terrain that's harder to trade and harder to get 
 
 Any new candidate must clear the **same bar this investigation set**: positive **net-of-cost**
 expectancy that **holds out-of-sample** (fresh names + a different period). Nothing less.
+
+## Promoter-buying study (pre-registered, tested 2026-10-06)
+
+The best-documented remaining lever, using information price charts don't contain: promoters
+buying their own company's shares in the open market. Rules fixed before any price was
+downloaded: [research/promoter-buying/PREREG.md](research/promoter-buying/PREREG.md); results:
+[research/promoter-buying/results.md](research/promoter-buying/results.md).
+
+Data: every NSE insider-trading disclosure Jan 2016 → Apr 2026 (337,777 rows → 2,530 qualifying
+promoter purchases ≥ ₹10L in liquid stocks), daily bhavcopies **including delisted stocks**
+(no survivorship bias), total returns adjusted for splits/bonuses/dividends. Each event is held
+60 trading days and compared with same-liquidity stocks, after costs.
+
+| Window | Events | Mean net excess | Median | Win rate |
+|---|---|---|---|---|
+| 2016–2020 | 1,231 | **+1.71%** | −0.60% | 48% |
+| 2021–Apr 2026 | 1,298 | **+0.14%** | −2.76% | 43% |
+| May 2025–Apr 2026 | 267 | **−0.16%** | −3.60% | 38% |
+
+Bigger purchases did *worse* (top third +0.67% vs bottom third +1.29%), and the median event
+lost money in every window, so the positive means come from a few large winners.
+
+**Verdict: rejected** (fails "positive in every window" and the dose-response check). Like PEAD,
+it was a real effect in 2016–20 and has been arbitraged away since. It is not a tradeable edge
+today.
