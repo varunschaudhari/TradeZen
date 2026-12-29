@@ -1,6 +1,6 @@
 # TradeZen — Edge Investigation Findings & Honest Verdict
 
-_Last updated: 2026-06-27. This document records the cost-aware, out-of-sample
+_Last updated: 2026-10-06 (ML filter study added; original investigation 2026-06-27). This document records the cost-aware, out-of-sample
 investigation into whether TradeZen's signals have a tradeable edge, so the work is
 preserved and the project is positioned truthfully. **Read this before claiming the
 system makes money, or before risking real capital.**_
@@ -133,6 +133,7 @@ in the liquid universe. (Scratch scripts: `scratchpad/pead_bt*.py`.)
 | Price-signal composite (reweighted) | No OOS edge; in-sample gradient was overfit |
 | PEAD (earnings drift) | Promising, then failed OOS + monotonicity + recent-period |
 | Promoter open-market buying (2026-10-06) | Worked 2016–20, faded 2021–26, negative in the latest year; dose-response inverted — see below |
+| ML / simple-rule filters on the BUY rule (2026-10-06) | All 4 pre-registered variants rejected — see the ML section below |
 
 **The signal-based, free-data, liquid-NSE path to alpha is exhausted.** Stop tuning; the
 honest conclusion stands.
@@ -178,3 +179,63 @@ lost money in every window, so the positive means come from a few large winners.
 **Verdict: rejected** (fails "positive in every window" and the dose-response check). Like PEAD,
 it was a real effect in 2016–20 and has been arbitraged away since. It is not a tradeable edge
 today.
+
+## ML trade-filter study (pre-registered, tested 2026-10-06)
+
+Rules fixed before any data: [ML-FILTER-PREREG.md](ML-FILTER-PREREG.md). Dataset: every
+gate-eligible signal, 503 symbols (NIFTY50/NEXT50/MIDCAP150/SMALLCAP100), Oct 2021 → Aug
+2026, exact live gates/verdict/exits + cost model. Test years Y4 (Oct 24–Sep 25) and Y5
+(Oct 25–Aug 26). Scripts and full tables: `research/ml-filter/` (`results/baseline.md`,
+`results/models.md`).
+
+**The BUY rule's results track the market, not stock selection:**
+
+| Year | Nifty | BUY trades | Net R / trade | PF |
+|---|---|---|---|---|
+| Y1 | −3.0% | 1,224 | −0.10 | 0.81 |
+| Y2 | +14.9% | 1,737 | +0.30 | 1.88 |
+| Y3 | +31.4% | 2,169 | +0.26 | 1.67 |
+| Y4 | −4.6% | 1,021 | −0.11 | 0.79 |
+| Y5 | −1.1% | 1,181 | −0.09 | 0.83 |
+
+All gate-eligible signals show the same pattern; the BUY rule's only advantage is lower cost.
+
+**Filters (pass mark: in both Y4 and Y5, net expectancy > 0, PF ≥ 1.3, beat baseline):**
+
+| Variant | Y4 net R (base → filtered) | Y5 net R (base → filtered) | Verdict |
+|---|---|---|---|
+| V1 skip gap-up > 1% | −0.11 → −0.11 | −0.09 → −0.09 | Rejected (no effect) |
+| V2 Nifty > 50-EMA | −0.11 → −0.14 | −0.09 → −0.13 | Rejected (worse) |
+| V3 logistic regression | −0.15 → −0.14 | −0.07 → −0.06 | Rejected (PF 0.74 / 0.88) |
+| V4 LightGBM | −0.15 → −0.13 | −0.07 → −0.04 | Rejected (PF 0.75 / 0.93) |
+
+(V3/V4 baselines apply the overlap rule within the test year only, hence slightly different
+from V1/V2's.) The ML filters improve the BUY rule a little but stay net-negative; AUC on
+BUYs was 0.55–0.58 (0.50 = random). LightGBM's top features were all **Nifty-context**
+(distance to 200/50/20-EMA, 20-day return) — it learned market timing, not stock selection,
+and the simple market-timing rule (V2) had already failed.
+
+**Verdict: no ML or rule-based filter turns the BUY rule net-positive out of sample.** Per
+the pre-registration the study stops here: no shadow mode, nothing added to python-service,
+no live change. Any new idea needs a new pre-registration and data this study didn't touch.
+
+## Index trend-following (pre-registered, tested 2026-10-06)
+
+Not a TradeZen signal, but the one idea the ML study's data pointed to (results track the
+market's direction). Rules: [research/index-trend/PREREG.md](research/index-trend/PREREG.md);
+results: [research/index-trend/results.md](research/index-trend/results.md). ₹10L, current
+Indian tax rules, liquid fund at 6% when out of the market.
+
+| Nifty, Jul 2008 → Sep 2026 | After-tax CAGR | Final after tax | Max drawdown |
+|---|---|---|---|
+| Buy & hold index fund | **+10.5%** | **₹61.2L** | −45% |
+| T1: monthly, Nifty > 200-day SMA | +8.3% | ₹43.0L | −24% |
+| T2: daily, ±2% band | +7.3% | ₹36.1L | −24% |
+
+**Verdict: both rejected.** Trend-following roughly halved the worst drawdown, but gave up
+~2.2–3.2 points a year after tax (switching realises gains, often as 20% STCG), and it
+didn't beat a static mix with the same average equity weight (~70%) on return. T1 passed
+only on Sensex 1998–2026, which contains two full bear markets (2000–03, 2008); the Nifty
+data starts mid-2008, after the first 36% of that crash. It works as expensive crash
+insurance that pays off only in long bear markets. **For a long-term investor, a plain
+index fund (or a lower fixed equity share if crashes are the worry) did better.**

@@ -393,6 +393,56 @@ function extractSignalFlags(simons, gate, ind, proximityPct) {
 }
 
 /**
+ * Raw numeric features for the ML trade-filter study (ML-FILTER-PREREG.md). Everything
+ * except `gapPct` is known at the signal bar's close; `gapPct` is known only at the next
+ * open (the entry fill), so it is kept separate and only rule V1 may use it.
+ *
+ * @param {object} series - Indicator series
+ * @param {number} t - Signal bar index
+ * @param {object} ctx - { niftyAligned, niftyEma20, niftyEma50, niftyEma200, simons, levels, holdDays }
+ * @returns {object} flat feature map (null where history is too short)
+ */
+function extractFeatures(series, t, ctx) {
+  const { niftyAligned, niftyEma20, niftyEma50, niftyEma200, simons, levels, holdDays } = ctx;
+  const close = series.close[t];
+  const pct = (a, b) => (a != null && b != null && b !== 0 ? round2(((a - b) / b) * 100) : null);
+  const ret = (k) => (t - k >= 0 ? pct(close, series.close[t - k]) : null);
+  const s = simons.signals ?? {};
+  const high52w = Math.max(...series.high.slice(Math.max(0, t - 251), t + 1).filter((x) => x != null));
+  const macdHist =
+    series.macd[t] != null && series.macdSignal[t] != null ? series.macd[t] - series.macdSignal[t] : null;
+  const nifty = niftyAligned[t];
+  return {
+    ret1d: ret(1),
+    ret5d: ret(5),
+    ret20d: ret(20),
+    ret60d: ret(60),
+    ret120d: ret(120),
+    rsi14: series.rsi14[t],
+    volRatio: series.volRatio[t],
+    bbPctB: series.bbPctB[t],
+    atrPct: series.atr14[t] != null ? round2((series.atr14[t] / close) * 100) : null,
+    macdHistPct: macdHist != null ? round2((macdHist / close) * 100) : null,
+    distEma20Pct: pct(close, series.ema20[t]),
+    distEma50Pct: pct(close, series.ema50[t]),
+    distEma200Pct: pct(close, series.ema200[t]),
+    ema50Slope10Pct: t >= 10 ? pct(series.ema50[t], series.ema50[t - 10]) : null,
+    below52wHighPct: Number.isFinite(high52w) ? round2(((high52w - close) / high52w) * 100) : null,
+    rs20d: s.relativeStrength?.rs20d ?? null,
+    rs60d: s.relativeStrength?.rs60d ?? null,
+    mom6m: s.momentum?.momentum6m ?? null,
+    riskPct: round2((levels.risk / levels.entry) * 100),
+    entryBelowClosePct: pct(close, levels.entry),
+    plannedHold: holdDays,
+    niftyDistEma20Pct: pct(nifty, niftyEma20[t]),
+    niftyDistEma50Pct: pct(nifty, niftyEma50[t]),
+    niftyDistEma200Pct: pct(nifty, niftyEma200[t]),
+    niftyRet20d: t >= 20 ? pct(nifty, niftyAligned[t - 20]) : null,
+    gapPct: t + 1 < series.open.length ? pct(series.open[t + 1], close) : null, // ENTRY-time only
+  };
+}
+
+/**
  * Realistically simulate a long: enter at the NEXT bar's open, book half at T1 and trail
  * the stop to entry for the remainder. Then — mirroring tradeTracker.js's live exit EXACTLY
  * — once T1 is booked and ATR data is available, the ATR trailing stop REPLACES the hard
@@ -538,11 +588,15 @@ async function fetchRegimeMap() {
  *
  * @param {string} symbol
  * @param {{ dates: string[], closes: number[] }} niftySeries
- * @param {object} opts - { period, modes: string[], regimeMap?: Map<string,object> }
+ * @param {object} opts - { period, modes: string[], regimeMap?: Map<string,object>,
+ *   noOverlap?: boolean (default true; false = simulate every eligible bar on its own),
+ *   fromDate?: string (skip signal bars before this YYYY-MM-DD),
+ *   withFeatures?: boolean (attach extractFeatures() + entry/exit dates + windowTruncated) }
  * @returns {Promise<Record<string, object[]>>} mode → trades[]
  */
 async function backtestSymbol(symbol, niftySeries, opts) {
   const modes = opts.modes ?? ['fixed'];
+  const noOverlap = opts.noOverlap ?? true;
   const out = Object.fromEntries(modes.map((m) => [m, []]));
   const data = await fetchIndicatorSeries(symbol, opts.period);
   if (!data?.series?.date?.length) {
@@ -552,11 +606,14 @@ async function backtestSymbol(symbol, niftySeries, opts) {
   const series = data.series;
   const niftyAligned = alignByDate(series.date, niftySeries.dates, niftySeries.closes);
   const niftyEma20 = ema(niftyAligned, 20);
+  const niftyEma50 = opts.withFeatures ? ema(niftyAligned, 50) : null;
+  const niftyEma200 = opts.withFeatures ? ema(niftyAligned, 200) : null;
   const n = series.date.length;
   const openUntil = Object.fromEntries(modes.map((m) => [m, 0])); // per-mode no-overlap cursor
 
   for (let t = BACKTEST_WARMUP_BARS; t < n - 1; t += 1) {
     if (series.ema200[t] == null) continue;
+    if (opts.fromDate && series.date[t] < opts.fromDate) continue;
     const freeModes = modes.filter((m) => t >= openUntil[m]);
     if (!freeModes.length) continue; // every mode is mid-trade here
 
@@ -594,6 +651,18 @@ async function backtestSymbol(symbol, niftySeries, opts) {
       const holdDays = holdWindowDays(levels, mode);
       const sim = simulateTrade(series, t, levels, holdDays);
       if (!sim) continue;
+      const extra = opts.withFeatures
+        ? {
+            marketMode: market.marketMode,
+            entryDate: series.date[t + 1],
+            exitDate: series.date[sim.exitIdx],
+            // Full hold window runs past the last bar → outcome is censored; exclude from studies.
+            windowTruncated: t + 1 + holdDays > n - 1,
+            features: extractFeatures(series, t, {
+              niftyAligned, niftyEma20, niftyEma50, niftyEma200, simons, levels, holdDays,
+            }),
+          }
+        : {};
       out[mode].push({
         symbol,
         date: series.date[t],
@@ -606,8 +675,9 @@ async function backtestSymbol(symbol, niftySeries, opts) {
         confidence: verdictResult.confidence,
         downgradedFrom: verdictResult.downgradedFrom ?? null,
         ...sim,
+        ...extra,
       });
-      openUntil[mode] = sim.exitIdx + 1;
+      if (noOverlap) openUntil[mode] = sim.exitIdx + 1;
     }
   }
   return out;
@@ -849,16 +919,28 @@ export const runSignalEdge = async (symbols, opts = {}) => {
  * weight configs can be compared post-hoc.
  *
  * @param {string[]} symbols
- * @param {object} [opts] - { period, holdMode }
+ * @param {object} [opts] - { period, holdMode, noOverlap, fromDate, withFeatures (see
+ *   backtestSymbol), useRegimeArchive (default true; false = Nifty-EMA proxy for every day,
+ *   no DB read), niftySeries (reuse a pre-fetched series across calls) }
  * @returns {Promise<object[]>}
  */
 export const collectBacktestTrades = async (symbols, opts = {}) => {
   const period = opts.period ?? BACKTEST_PERIOD;
   const mode = opts.holdMode ?? 'adaptive';
-  const [niftySeries, regimeMap] = await Promise.all([fetchNiftySeries(period), fetchRegimeMap()]);
+  const [niftySeries, regimeMap] = await Promise.all([
+    opts.niftySeries ?? fetchNiftySeries(period),
+    (opts.useRegimeArchive ?? true) ? fetchRegimeMap() : new Map(),
+  ]);
   const perSymbol = await mapWithConcurrency(symbols, BACKTEST_CONCURRENCY, async (symbol) => {
     try {
-      const res = await backtestSymbol(symbol, niftySeries, { period, modes: [mode], regimeMap });
+      const res = await backtestSymbol(symbol, niftySeries, {
+        period,
+        modes: [mode],
+        regimeMap,
+        noOverlap: opts.noOverlap,
+        fromDate: opts.fromDate,
+        withFeatures: opts.withFeatures,
+      });
       return res[mode];
     } catch (err) {
       logger.error(`collectBacktestTrades failed for ${symbol}`, { error: err.message });
