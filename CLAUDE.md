@@ -38,7 +38,7 @@ This is the core of every decision. Gates run **sequentially** before the verdic
 | Gate | Description | Type | Blocks if |
 |------|-------------|------|-----------|
 | G1 | Nifty 50 above 20-day EMA | **HARD BLOCK** | Nifty below EMA → entire market is in downtrend |
-| G2 | Stock above weekly 50 EMA | **HARD BLOCK** | Weekly trend is BEARISH |
+| G2 | Stock above weekly 50 EMA, not lagging Nifty | **HARD BLOCK** | Weekly trend is BEARISH, or 20-day relative strength ≤ `RS_GATE2_MIN` (0.99) |
 | G3 | No earnings within 15 days | **HARD BLOCK** | Earnings date ≤ 15 days away |
 | G4 | RSI between 40–65 | strong filter | RSI outside sweet spot (overbought or no momentum) |
 | G5 | Volume ≥ 1.5× 20-day average | strong filter | Weak participation — no institutional confirmation |
@@ -134,6 +134,10 @@ track record is statistically consistent with a real edge — a hard PASS/FAIL, 
 holding days (`computeNiftyBenchmark`; Nifty gross of costs; missing Nifty data fails the check).
 Exposed at
 `GET /api/intraday/golive` (despite the route, it evaluates both lanes).
+
+Both lanes count **system decisions only**: `source: 'MANUAL'` records (hand-logged,
+discretionary — no signal behind them) are excluded, since they say nothing about whether the
+scanner has an edge. Intraday always did this; swing adopted it 2026-10-01.
 
 `Config.dataCollectionStartedAt` is the evidence-window cutoff — trades/signals created
 before it are excluded from the gate's stats entirely. Set this whenever a clean observation
@@ -356,6 +360,8 @@ All defined in `server/src/config/constants.js` (backend) and mirrored in `clien
 
 ```javascript
 RSI_MIN = 40, RSI_MAX = 70          // Gate 4 (RSI_MAX raised from 65 — see constants.js comment)
+RS_GATE2_MIN = 0.99                 // Gate 2: RS = (1+stock ret)/(1+Nifty ret) over 20d. Fixed 2026-10-01 —
+                                    // was stock ret ÷ Nifty ret, which inverted whenever Nifty's return was negative
 VOLUME_RATIO_MIN = 1.0              // Gate 5 (lowered from 1.5 — measured edge was inverted at 1.5×)
 RISK_REWARD_MIN = 2.0               // Gate 6
 EARNINGS_BUFFER_DAYS = 15           // Gate 3

@@ -124,7 +124,12 @@ export const SETUP_TYPES = Object.freeze([
 // Gate logic — richer spec (Flow 3 — gateChecker.js)
 export const RSI_MEAN_REVERSION = 38; // Gate 4 mean-reversion RSI ceiling
 export const BB_MEAN_REVERSION = 0.15; // Gate 4 mean-reversion Bollinger %B ceiling
-export const RS_GATE2_MIN = 0.8; // Gate 2 relative-strength floor (when available)
+// Gate 2 relative-strength floor (when available): blocks a stock that lagged Nifty by more
+// than ~1% over 20 days. Rescaled 2026-10-01 with the RS fix (simonsSignals.js) from 0.8
+// on the old broken return-ratio scale: in rising markets 0.99 reproduces what 0.8 did
+// there (stock must capture ~80%+ of Nifty's move); it differs only where the old math
+// broke — a negative Nifty return, where 0.8 passed only stocks falling with Nifty.
+export const RS_GATE2_MIN = 0.99;
 export const EARNINGS_WARNING_DAYS = 20; // 15–20 days → warn Claude (not a block)
 export const VOLUME_ANOMALY_THRESHOLD = 2.5; // 3-day cumulative volume vs 3× 20-day avg
 
@@ -173,7 +178,6 @@ export const COMPOSITE_BASE_SCORE = 40;
 // beneath BUY instead of collapsing straight to SKIP.
 export const SCORE_HIGH_CONFIDENCE = 40;
 export const SCORE_MEDIUM_CONFIDENCE = 30;
-export const RS_LEADER = 1.2; // relative strength "strong leader" threshold
 export const PROXIMITY_52W_HIGH_PCT = 5; // within 5% of 52-week high
 export const PC_RATIO_FEAR = 1.3; // Put/Call ratio fear (contrarian bullish)
 export const BB_OVERBOUGHT = 0.85; // Bollinger %B overbought-within-band
@@ -242,9 +246,12 @@ export const ATR_PCT_MEAN_REVERSION_MIN = 2; // signal 1: enough daily range to 
 export const MOMENTUM_6M_STRONG = 20;
 export const MOMENTUM_6M_GOOD = 10;
 export const MOMENTUM_6M_MIN = 5;
-export const RS_STRONG_LEADER = 1.3;
-export const RS_INLINE = 1.0;
-export const RS_LAGGARD = 0.8;
+// RS categories on the stock/Nifty growth ratio (1.00 = kept pace over 20 days). Rescaled
+// 2026-10-01 from 1.3 / 1.0 / 0.8 on the old broken return-ratio scale; ±5% bands set from
+// first principles before any backtest was run on the fixed metric.
+export const RS_STRONG_LEADER = 1.05; // outperformed Nifty by ≥ 5%
+export const RS_INLINE = 1.0; // ≥ 1.00 → LEADER
+export const RS_LAGGARD = 0.95; // < 0.95 → LAGGARD (underperformed by > 5%)
 export const VOLUME_ANOMALY_MODERATE = 1.8;
 export const VOLUME_ANOMALY_ELEVATED = 1.3;
 export const PROXIMITY_52W_MOMENTUM_PCT = 3; // signal 5: within 3% of 52W high

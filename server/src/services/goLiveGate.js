@@ -224,7 +224,15 @@ export const evaluateGoLiveGate = async (userId) => {
   const intradayWindowFilter = intradayWindowStart ? { createdAt: { $gte: intradayWindowStart } } : {};
 
   // ── Swing lane: closed trades, netted (on the fly for docs predating netPnl) ──
-  const closedQuery = Trade.find({ userId, status: TRADE_STATUSES.CLOSED, ...windowFilter })
+  // System evidence only, mirroring the intraday lane: MANUAL trades are hand-logged
+  // discretionary entries (no signal behind them), so they say nothing about whether
+  // the scanner's own decisions have an edge — and must not inflate or dilute it.
+  const closedQuery = Trade.find({
+    userId,
+    status: TRADE_STATUSES.CLOSED,
+    source: { $ne: 'MANUAL' },
+    ...windowFilter,
+  })
     .select(
       'entryPrice exitPrice shares realizedPnl netPnl entryDate exitDate createdAt target1Hit target1HitDate target1ExitPrice target1Shares'
     )

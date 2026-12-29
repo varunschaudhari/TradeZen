@@ -28,7 +28,6 @@ import {
   PROXIMITY_52W_MOMENTUM_PCT,
   RS_INLINE,
   RS_LAGGARD,
-  RS_LEADER,
   RS_STRONG_LEADER,
   RSI_52W_MOMENTUM_MAX,
   RSI_52W_MOMENTUM_MIN,
@@ -48,6 +47,7 @@ import {
 } from './simonsExternal.js';
 
 const round2 = (n) => (n == null ? null : Math.round(n * 100) / 100);
+const round4 = (n) => (n == null ? null : Math.round(n * 10000) / 10000);
 
 /**
  * Percentage return over `lookback` bars (oldest→newest closes).
@@ -60,7 +60,9 @@ function periodReturn(closes, lookback) {
   if (!Array.isArray(closes) || closes.length <= lookback) return null;
   const past = closes[closes.length - 1 - lookback];
   const last = closes[closes.length - 1];
-  if (!past) return null;
+  // A missing latest close (e.g. a date-alignment gap in the Nifty series) used to read
+  // as a −100% return; it is "unknown", not a total loss.
+  if (!past || !last) return null;
   return ((last - past) / past) * 100;
 }
 
@@ -121,7 +123,15 @@ export function calculateMomentumScore(closes) {
 }
 
 /**
- * SIGNAL 3 — Relative strength vs Nifty (stock return ÷ Nifty return).
+ * SIGNAL 3 — Relative strength vs Nifty: how the stock/Nifty price ratio changed over the
+ * lookback, i.e. (1 + stock return) ÷ (1 + Nifty return). 1.00 = kept pace with Nifty,
+ * 1.05 = outperformed it by 5%, 0.95 = underperformed by 5%. Always finite and
+ * direction-correct, whatever Nifty did.
+ *
+ * Fixed 2026-10-01 — this was stock return ÷ Nifty return, which explodes as Nifty's
+ * return nears zero (live values up to 412) and inverts when Nifty's return is negative:
+ * a stock falling faster than a falling Nifty scored as a "strong leader", and Gate 2,
+ * which reads rs20d, blocked genuine leaders in exactly those windows.
  *
  * @param {number[]} stockCloses - Stock daily closes
  * @param {number[]} niftyCloses - Nifty 50 daily closes
@@ -131,7 +141,7 @@ export function calculateRelativeStrength(stockCloses, niftyCloses) {
   const ratio = (lookback) => {
     const sr = periodReturn(stockCloses, lookback);
     const nr = periodReturn(niftyCloses, lookback);
-    return sr != null && nr != null && nr !== 0 ? sr / nr : null;
+    return sr != null && nr != null ? (100 + sr) / (100 + nr) : null;
   };
   const rs20d = ratio(LOOKBACK_RS_SHORT);
   const rs60d = ratio(LOOKBACK_RS_LONG);
@@ -144,7 +154,8 @@ export function calculateRelativeStrength(stockCloses, niftyCloses) {
     else if (rs20d >= RS_LAGGARD) [category, score] = ['IN_LINE', 0];
     else [category, score] = ['LAGGARD', SIMONS_POINTS.RS_LAGGARD];
   }
-  return { rs20d: round2(rs20d), rs60d: round2(rs60d), category, score };
+  // 4 dp: values sit near 1.0, where 2 dp would move Gate 2's 0.99 floor by up to 0.5%.
+  return { rs20d: round4(rs20d), rs60d: round4(rs60d), category, score };
 }
 
 /**

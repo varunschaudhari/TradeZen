@@ -172,8 +172,10 @@ STAGE 4 — MOMENTUM + RELATIVE STRENGTH FILTER (Simons)
     momentum6m = (currentPrice - price180daysAgo) / price180daysAgo * 100
     momentum6m > 5 (stock up at least 5% in 6 months)
     AND
-    relativeStrength = stock20dReturn / nifty20dReturn
-    relativeStrength > 0.9 (stock not significantly underperforming Nifty)
+    relativeStrength = (1 + stock20dReturn) / (1 + nifty20dReturn)
+    relativeStrength > 0.99 (stock not lagging Nifty by more than ~1%; enforced in Gate 2)
+    (Fixed 2026-10-01: was stock20dReturn / nifty20dReturn, which inverts whenever
+     Nifty's return is negative and explodes when it is near zero.)
   Data: Python indicators + Nifty comparison
   Eliminates: laggards, underperformers
   Expected output: 140 → ~85
@@ -579,14 +581,16 @@ FUNCTION calculateMomentumScore(priceHistory):
 SIGNAL 3: RELATIVE STRENGTH VS NIFTY
 ─────────────────────────────────────────────────────────────
 FUNCTION calculateRelativeStrength(stockReturns, niftyReturns):
-  rs20d = stock20dReturn / nifty20dReturn
-  rs60d = stock60dReturn / nifty60dReturn
+  rs20d = (1 + stock20dReturn) / (1 + nifty20dReturn)   // change in the stock/Nifty price ratio
+  rs60d = (1 + stock60dReturn) / (1 + nifty60dReturn)
+  (Fixed 2026-10-01 — was stock return ÷ Nifty return: a stock falling faster than a
+   falling Nifty scored as a "strong leader", and real leaders were blocked.)
 
   Interpretation:
-    rs20d > 1.3 → "STRONG LEADER" → +8 score
-    rs20d > 1.0 → "LEADER" → +4 score
-    rs20d > 0.8 → "IN LINE" → 0 score
-    rs20d < 0.8 → "LAGGARD" → -6 score (consider filtering out)
+    rs20d ≥ 1.05 → "STRONG LEADER" → +8 score
+    rs20d ≥ 1.00 → "LEADER" → +4 score
+    rs20d ≥ 0.95 → "IN LINE" → 0 score
+    rs20d < 0.95 → "LAGGARD" → -6 score (Gate 2 already blocks rs20d ≤ 0.99)
 
   Returns: { rs20d, rs60d, rsCategory, rsScore }
 
@@ -1463,8 +1467,8 @@ MIN_GATES_FOR_CLAUDE = 5
 
 // Simons signal thresholds
 MOMENTUM_6M_MIN = 5               // % minimum
-RS_MIN = 0.9                      // vs Nifty
-RS_LEADER = 1.2
+RS_GATE2_MIN = 0.99               // vs Nifty, (1+stock ret)/(1+Nifty ret) over 20d
+RS_STRONG_LEADER = 1.05
 PROXIMITY_52W_HIGH = 5            // % from 52W high
 PEAD_BEAT_PCT = 15                // % earnings beat
 VIX_SAFE = 15
