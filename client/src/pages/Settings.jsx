@@ -149,7 +149,8 @@ const Settings = () => {
           <div>
             <label className="text-sm text-slate-200">Auto paper-trade BUY signals</label>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Opens a <span className="text-slate-300">paper</span> position for every BUY (never a real
+              Opens a <span className="text-slate-300">paper</span> position when a BUY&apos;s live price
+              enters its entry zone, booked at that price (never a real
               order) so signals build a forward track record for calibration. Respects the max-positions
               and max-capital-deployed caps above (regime-tiered down further in a weaker market), and
               exits via SL/T1/T2 or a {`${21}`}-day max hold.

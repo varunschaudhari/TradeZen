@@ -41,7 +41,7 @@ import { decideVerdict } from '../services/verdictEngine.js';
 import { checkGate7 } from '../services/gateChecker.js';
 import { recordBlockedTrade } from '../services/disciplineLedger.js';
 import { saveSignal } from '../services/signalManager.js';
-import { monitorOpenTrades, autoOpenPaperTrade } from '../services/tradeTracker.js';
+import { monitorOpenTrades } from '../services/tradeTracker.js';
 import {
   sendBuyAlert,
   sendBearModeAlert,
@@ -233,8 +233,9 @@ export async function resolveGuards(config, marketMode = null) {
  * function of each user's own capital/open-positions/sector exposure. For every user
  * watching this symbol: resolve their own guards; if capacity-full, record it on their
  * own discipline ledger (CAPITAL_GUARD/SECTOR_CAP — distinct from the shared HARD_BLOCK/
- * QUALITY_DOWNGRADE entries, which have userId: null); if clear, auto-open a paper trade
- * when they've opted in. Fire-and-forget from the caller — never blocks the scan.
+ * QUALITY_DOWNGRADE entries, which have userId: null). Paper trades are NOT opened here:
+ * paperEntry.js opens them once a live price is inside the entry zone.
+ * Fire-and-forget from the caller — never blocks the scan.
  *
  * @param {object} signal - Saved BUY Signal (plain object)
  * @param {string|null} marketMode - Current regime tier (for the deployment cap)
@@ -266,8 +267,6 @@ async function applyPerUserActioning(signal, marketMode) {
             capital: config.capital,
             riskPct: config.riskPercentage,
           }).catch(() => {});
-        } else {
-          await autoOpenPaperTrade(signal, config);
         }
       } catch (err) {
         logger.error(`applyPerUserActioning failed for ${signal.symbol}`, {
@@ -385,8 +384,8 @@ async function processCandidate(candidate, marketData, metrics, sizeFactor = 1) 
     notify(signalObj).catch((e) =>
       logger.error(`Notify failed for ${stockData.symbol}`, { error: e.message })
     );
-    // Per-user guard check + auto-open (opt-in + paper-mode only), for every user
-    // watching this symbol. Fire-and-forget; never blocks the scan.
+    // Per-user guard check (discipline ledger) for every user watching this symbol.
+    // Fire-and-forget; never blocks the scan.
     applyPerUserActioning(signalObj, marketData.marketMode).catch((e) =>
       logger.error(`applyPerUserActioning failed for ${stockData.symbol}`, { error: e.message })
     );

@@ -317,6 +317,8 @@ export const LIVE_QUOTES_CONCURRENCY = 4; // parallel quote fetches per cycle
 // Intraday entry-zone watcher (JOB 13 — entryWatcher.js). Alerts when an active BUY
 // signal's live price trades inside its entry zone; timing aid only, never an order.
 export const ENTRY_WATCH_INTERVAL_MINUTES = 5; // poll cadence during market hours
+// Paper trades fill only at a live quote at most this old (paperEntry.js)
+export const PAPER_FILL_MAX_QUOTE_AGE_MS = 5 * 60_000;
 export const ENTRY_WATCH_MAX_SIGNALS = 25; // cap on signals quoted per cycle
 
 // Intraday ORB scanner (Phase 1 intraday module — orbScanner.js). Opening-range

@@ -268,11 +268,13 @@ export const logTrade = async (data) => {
  * Auto-open a PAPER trade from a BUY signal (opt-in, paper-mode only — never a real order).
  * Gated and de-duplicated so it can't over-trade: paper mode + autoPaperTrade flag on, a
  * positive size, no existing open trade for the symbol, and the live max-positions /
- * max-capital guards re-checked at open time. Entry is the signal's entry price. Once open,
+ * max-capital guards re-checked at open time. Entry is the live price passed by paperEntry.js,
+ * never the signal's suggested entry (which may not have been available). Once open,
  * the standard position monitor manages it to exit (SL/T1/T2 + the max-hold time exit).
  *
  * @param {object} signal - Saved BUY Signal (entryZone, stopLoss, target1, target2, shares, ...)
  * @param {object} config - Config doc (paperTradeMode, autoPaperTrade, capital)
+ * @param {{ price:number, marketMode?:string|null }} fill - Live price to book at + current regime
  * @returns {Promise<object|null>} The created paper Trade, or null if skipped
  */
 // Serialize auto-opens process-wide. A scan processes BUYs concurrently and calls this
@@ -280,18 +282,19 @@ export const logTrade = async (data) => {
 // any commits, blowing past MAX_OPEN_TRADES / the capital cap. Chaining each call onto the
 // previous makes the guard + create atomic relative to other auto-opens.
 let _autoOpenChain = Promise.resolve();
-export const autoOpenPaperTrade = (signal, config) => {
-  const next = _autoOpenChain.then(() => openPaperTradeFromSignal(signal, config));
+export const autoOpenPaperTrade = (signal, config, fill) => {
+  const next = _autoOpenChain.then(() => openPaperTradeFromSignal(signal, config, fill));
   _autoOpenChain = next.then(() => {}, () => {}); // keep the chain alive on success or error
   return next;
 };
 
-const openPaperTradeFromSignal = async (signal, config) => {
+const openPaperTradeFromSignal = async (signal, config, fill) => {
   if (!config?.paperTradeMode || !config?.autoPaperTrade) return null;
   if (signal?.verdict !== VERDICTS.BUY) return null;
 
   const symbol = signal.symbol;
-  const entryPrice = signal.entryZone?.high ?? signal.entryZone?.low;
+  const entryPrice = fill?.price;
+  if (!(entryPrice > signal.stopLoss)) return null; // no live price, or already through the stop
   // Re-size against THIS user's own capital/risk% — the Signal's own shares/capitalDeployed
   // are illustrative only (sized against a shared reference capital, not any one user's).
   const capital = config.capital ?? 1_000_000;
@@ -302,8 +305,13 @@ const openPaperTradeFromSignal = async (signal, config) => {
     return null;
   }
 
-  // No second paper trade for a symbol already held.
-  if (await Trade.exists({ userId: config.userId, symbol, status: TRADE_STATUSES.OPEN })) return null;
+  // No second paper trade for a symbol already held, and one trade per signal: the watcher
+  // sees the same signal all day, so a stopped-out trade must not reopen from it.
+  const alreadyTraded = await Trade.exists({
+    userId: config.userId,
+    $or: [{ symbol, status: TRADE_STATUSES.OPEN }, { signalId: signal._id }],
+  });
+  if (alreadyTraded) return null;
 
   // Re-check capital guards at open time (the signal passed them when created, but other
   // trades may have opened since).
@@ -318,8 +326,8 @@ const openPaperTradeFromSignal = async (signal, config) => {
   const deployed = open.reduce((s, t) => s + (t.capitalDeployed ?? 0), 0);
   const newDeploy = round2(shares * entryPrice);
 
-  // Regime-tiered deployment ceiling (mirrors resolveGuards; mode from signal creation).
-  const mode = signal.marketContext?.marketMode;
+  // Regime-tiered deployment ceiling (mirrors resolveGuards; current regime first).
+  const mode = fill.marketMode ?? signal.marketContext?.marketMode;
   const maxCapitalDeployedPct = config.maxCapitalDeployedPct ?? MAX_CAPITAL_DEPLOYED_PCT;
   const capPct = Math.min(maxCapitalDeployedPct, DEPLOYMENT_CAP_BY_MODE[mode] ?? maxCapitalDeployedPct);
   if (deployed + newDeploy > capital * (capPct / 100)) {
@@ -367,7 +375,7 @@ const openPaperTradeFromSignal = async (signal, config) => {
     sector,
     earningsTimestamp: signal.earningsTimestamp ?? null,
     source: 'AUTO',
-    notes: `Auto paper trade from BUY (score ${signal.compositeScore ?? signal.simonsScore ?? '?'}, ${signal.confidence ?? '?'} confidence).`,
+    notes: `Auto paper trade from BUY (score ${signal.compositeScore ?? signal.simonsScore ?? '?'}, ${signal.confidence ?? '?'} confidence). Filled at live price ₹${entryPrice}.`,
   });
   logger.info(`Auto paper trade opened: ${symbol}`, { shares, entryPrice });
   return trade;

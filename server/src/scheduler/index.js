@@ -25,6 +25,7 @@ import Config from '../models/Config.js';
 import User from '../models/User.js';
 import { refreshEarningsCalendar } from '../services/earningsCalendar.js';
 import { watchEntryZones } from '../services/entryWatcher.js';
+import { fillPaperEntries } from '../services/paperEntry.js';
 import { buildIntradayUniverse } from '../services/intradayUniverse.js';
 import { runOrbScan, settlePaperTrades, remindSquareOff, summarizeTimeStopShadow } from '../services/orbScanner.js';
 import { evaluateGoLiveGate } from '../services/goLiveGate.js';
@@ -206,12 +207,15 @@ export const startScheduler = () => {
 
   // JOB 13 — Intraday entry-zone watcher (every 5 min, market hours only). Alerts when
   // an active BUY signal's live price enters its entry zone — timing aid, never an order.
+  // Also opens AUTO paper trades, booked at that live price (paperEntry.js).
   cron.schedule(
     `*/${ENTRY_WATCH_INTERVAL_MINUTES} * * * *`,
     job('entry-watch', async () => {
       if (!isMarketOpen()) return;
       const summary = await watchEntryZones();
       if (summary.triggered) logger.info('Entry watch cycle', summary);
+      const fills = await fillPaperEntries();
+      if (fills.inZone) logger.info('Paper entry cycle', fills);
     })
   );
 

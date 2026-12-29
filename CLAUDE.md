@@ -113,6 +113,17 @@ Deduplication: BUY signals for the same symbol within 4 hours are not re-sent (`
 
 ---
 
+## Paper-trade fills
+
+AUTO paper trades open only through `services/paperEntry.js` (JOB 13, every 5 min in market
+hours): a live quote at most 5 min old must be inside the signal's `entryZone`, and the trade is
+booked at that quote. No fill before the signal expires = no trade. One trade per signal; none in
+BEAR. Before 2026-12-29 trades were booked at `entryZone.high` when the signal was saved, often
+below any price available that day, so older AUTO results are overstated. Don't blend them with
+newer ones.
+
+---
+
 ## Go-live evidence gate
 
 `server/src/services/goLiveGate.js` decides, per lane (swing / intraday), whether the paper
