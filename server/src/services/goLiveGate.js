@@ -21,6 +21,7 @@ import IntradaySignal from '../models/IntradaySignal.js';
 import Trade from '../models/Trade.js';
 import { TRADE_STATUSES } from '../config/constants.js';
 import { netAfterCosts } from './tradingCosts.js';
+import { fetchOhlcv } from './pythonBridge.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -32,6 +33,7 @@ export const GATE_THRESHOLDS = Object.freeze({
   MIN_NET_EXPECTANCY_INR: 0, // mean net P&L per trade must be positive
   MAX_DRAWDOWN_PCT_OF_CAPITAL: 10, // peak-to-trough of cumulative net P&L
   MIN_SPAN_DAYS: 42, // ≥ 6 weeks — one hot fortnight is not evidence
+  MIN_NIFTY_EXCESS_INR: 0, // swing lane only: net P&L must beat Nifty on the same capital & days
   MAX_AVG_ALERT_LATENCY_SEC: 90, // intraday lane only: alerts must be actionable
 });
 
@@ -71,6 +73,74 @@ export function computeEvidenceStats(results, capital) {
   };
 }
 
+// A Nifty bar older than this vs the date being priced means the history is stale or doesn't
+// reach that far back. Covers weekends plus holiday clusters.
+const MAX_NIFTY_BAR_AGE_DAYS = 7;
+// The gate is read by page loads: don't let a hung Python service hold it for minutes.
+const NIFTY_FETCH_TIMEOUT_MS = 15_000;
+const DAY_MS = 86_400_000;
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/**
+ * What the same capital would have made in Nifty 50 over the same holding days (pure).
+ * Each trade's entry value earns Nifty's close-to-close move from its entry date to its
+ * exit date. The half booked at T1 stops earning on the T1 date, as in tradeTracker.js.
+ *
+ * Nifty is left GROSS of costs: the real alternative is one index-fund purchase held
+ * throughout, not a round trip per trade. Dividends are ignored, which favours the system.
+ *
+ * @param {object[]} trades - Closed trades (entryPrice, shares, entryDate, exitDate, T1 fields)
+ * @param {Array<{ time:number, close:number }>} niftyBars - Daily bars, time in unix seconds
+ * @returns {number|null} Benchmark P&L in ₹; null if any trade can't be priced (never a
+ *   partial total, which would compare the system against only some of its trades)
+ */
+export function computeNiftyBenchmark(trades, niftyBars) {
+  const bars = (niftyBars ?? [])
+    .filter((b) => b?.close > 0 && Number.isFinite(b.time))
+    .map((b) => ({ day: Math.floor((b.time * 1000 + IST_OFFSET_MS) / DAY_MS), close: b.close }))
+    .sort((a, b) => a.day - b.day);
+  if (!trades.length || !bars.length) return null;
+
+  const closeOn = (date) => {
+    const ms = date == null ? NaN : new Date(date).getTime();
+    if (!Number.isFinite(ms)) return null;
+    const day = Math.floor((ms + IST_OFFSET_MS) / DAY_MS);
+    const bar = bars.findLast((b) => b.day <= day);
+    return bar && day - bar.day <= MAX_NIFTY_BAR_AGE_DAYS ? bar.close : null;
+  };
+
+  let total = 0;
+  for (const t of trades) {
+    const from = closeOn(t.entryDate);
+    const to = closeOn(t.exitDate);
+    if (from == null || to == null || !(t.entryPrice > 0) || !(t.shares > 0)) return null;
+
+    const bookedT1 = Boolean(t.target1Hit) && t.target1ExitPrice != null && t.target1HitDate != null;
+    const t1Shares = bookedT1 ? Math.min(t.target1Shares ?? Math.floor(t.shares / 2), t.shares) : 0;
+    const t1Close = bookedT1 ? closeOn(t.target1HitDate) : to;
+    if (t1Close == null) return null;
+
+    total += t.entryPrice * t1Shares * (t1Close / from - 1);
+    total += t.entryPrice * (t.shares - t1Shares) * (to / from - 1);
+  }
+  return round2(total);
+}
+
+/** Nifty daily bars, or null on failure/timeout. The benchmark check then fails, never passes. */
+async function fetchNiftyBars() {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), NIFTY_FETCH_TIMEOUT_MS);
+  });
+  try {
+    // Same symbol/period as routes/performance.js, so both share one cached download.
+    const history = fetchOhlcv('^NSEI', '3y', '1d').then((r) => r?.data ?? null, () => null);
+    return await Promise.race([history, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const check = (key, label, actual, required, pass) => ({ key, label, actual, required, pass });
 
 function evidenceChecks(stats) {
@@ -98,6 +168,39 @@ function evidenceChecks(stats) {
 }
 
 /**
+ * The swing lane: the shared evidence checks plus "beats Nifty" (pure). A positive net
+ * result isn't enough on its own: if an index fund would have made more with the same money
+ * over the same days, the system added risk and effort for nothing.
+ *
+ * @param {object[]} trades - Closed system trades with exitPrice and realizedPnl set
+ * @param {number} capital - Reference capital for drawdown %
+ * @param {Array<{ time:number, close:number }>|null} niftyBars - Nifty daily bars
+ * @returns {{ pass:boolean, checks:object[], stats:object }}
+ */
+export function buildSwingLane(trades, capital, niftyBars) {
+  const stats = computeEvidenceStats(
+    trades.map((t) => ({
+      net:
+        t.netPnl ??
+        netAfterCosts(t.realizedPnl, t.entryPrice, t.exitPrice, t.shares, 'DELIVERY').netPnl,
+      at: t.exitDate ?? t.createdAt,
+    })),
+    capital
+  );
+  const niftyPnl = computeNiftyBenchmark(trades, niftyBars);
+  const niftyExcess = niftyPnl == null ? null : round2(stats.totalNet - niftyPnl);
+  const checks = [
+    ...evidenceChecks(stats),
+    check(
+      'vsNifty', 'Net P&L vs Nifty, same capital & days (₹)', niftyExcess,
+      `> ${GATE_THRESHOLDS.MIN_NIFTY_EXCESS_INR}`,
+      niftyExcess != null && niftyExcess > GATE_THRESHOLDS.MIN_NIFTY_EXCESS_INR
+    ),
+  ];
+  return { pass: checks.every((c) => c.pass), checks, stats: { ...stats, niftyPnl, niftyExcess } };
+}
+
+/**
  * Evaluate both lanes against the gate. Never throws — DB errors surface as a
  * zero-evidence gate (all checks failing), which is the safe answer.
  *
@@ -121,20 +224,18 @@ export const evaluateGoLiveGate = async (userId) => {
   const intradayWindowFilter = intradayWindowStart ? { createdAt: { $gte: intradayWindowStart } } : {};
 
   // ── Swing lane: closed trades, netted (on the fly for docs predating netPnl) ──
-  const closed = await Trade.find({ userId, status: TRADE_STATUSES.CLOSED, ...windowFilter })
-    .select('entryPrice exitPrice shares realizedPnl netPnl exitDate createdAt')
+  const closedQuery = Trade.find({ userId, status: TRADE_STATUSES.CLOSED, ...windowFilter })
+    .select(
+      'entryPrice exitPrice shares realizedPnl netPnl entryDate exitDate createdAt target1Hit target1HitDate target1ExitPrice target1Shares'
+    )
     .lean()
     .catch(() => []);
-  const swingResults = closed
-    .filter((t) => t.exitPrice != null && t.realizedPnl != null)
-    .map((t) => ({
-      net:
-        t.netPnl ??
-        netAfterCosts(t.realizedPnl, t.entryPrice, t.exitPrice, t.shares, 'DELIVERY').netPnl,
-      at: t.exitDate ?? t.createdAt,
-    }));
-  const swingStats = computeEvidenceStats(swingResults, capital);
-  const swingChecks = evidenceChecks(swingStats);
+  const [closed, niftyBars] = await Promise.all([closedQuery, fetchNiftyBars()]);
+  const swing = buildSwingLane(
+    closed.filter((t) => t.exitPrice != null && t.realizedPnl != null),
+    capital,
+    niftyBars
+  );
 
   // ── Intraday lane: settled ORB paper trades (paperPnl is already net) + latency ──
   // Scanner evidence only: MANUAL (discretionary) intraday logs are a different
@@ -168,11 +269,7 @@ export const evaluateGoLiveGate = async (userId) => {
   ];
 
   return {
-    swing: {
-      pass: swingChecks.every((c) => c.pass),
-      checks: swingChecks,
-      stats: swingStats,
-    },
+    swing,
     intraday: {
       pass: intradayChecks.every((c) => c.pass),
       checks: intradayChecks,

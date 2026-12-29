@@ -428,10 +428,12 @@ const PortfolioPanel = ({ perf }) => {
   const animatedRealized   = useCountUp(realized);
 
   /* Go-live readiness — the real evidence gate (goLiveGate.js: sample≥30, span≥42d,
-     expectancy>0, profit factor≥1.3, drawdown≤10%), not a quick approximation. */
+     expectancy>0, profit factor≥1.3, drawdown≤10%, beats Nifty), not a quick approximation. */
+  const failedChecks = goLiveGate?.checks?.filter((c) => !c.pass) ?? [];
+  const sampleShort = !goLiveGate || failedChecks.some((c) => c.key === 'sample');
   const goLive = goLiveGate?.pass
     ? { text: '✅ go-live ready', cls: 'bg-emerald-500/15 text-emerald-400' }
-    : { text: `⏳ ${goLiveGate?.stats?.sample ?? closed}/30 trades`, cls: 'bg-amber-500/15 text-amber-400' };
+    : { text: sampleShort ? `⏳ ${goLiveGate?.stats?.sample ?? closed}/30 trades` : `⏳ ${failedChecks.length} go-live check${failedChecks.length === 1 ? '' : 's'} failing`, cls: 'bg-amber-500/15 text-amber-400' };
 
   /* Sort worst → best P&L (attention-first order) */
   const sorted = [...positions].sort((a, b) => (a.unrealizedPnlPct ?? 0) - (b.unrealizedPnlPct ?? 0));

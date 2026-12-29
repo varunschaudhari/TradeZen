@@ -893,7 +893,7 @@ export const sendDecisionQualityReport = async (report, userId, { goLiveGate = n
   const laneStatus = (lane) => {
     if (!lane) return '—';
     if (lane.pass) return '✅ READY';
-    const failing = lane.checks.filter((c) => !c.pass).map((c) => `${c.key} ${c.actual} (need ${c.required})`);
+    const failing = lane.checks.filter((c) => !c.pass).map((c) => `${c.key} ${c.actual ?? 'n/a'} (need ${c.required})`);
     return `⏳ ${failing.join(', ')}`;
   };
   const shadowText = timeStopShadow?.n

@@ -19,7 +19,7 @@ import useSocket from '../hooks/useSocket.js';
 import useScanProgress from '../hooks/useScanProgress.js';
 import { monitorApi } from '../services/api.js';
 import { SOCKET_EVENTS } from '../utils/constants.js';
-import { timeAgo } from '../utils/formatters.js';
+import { formatCurrency, timeAgo } from '../utils/formatters.js';
 
 const fmtDur = (ms) => (ms == null ? '—' : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
 const fmtEta = (ms) => {
@@ -350,7 +350,8 @@ const CalibrationPanel = ({ calibration, loading, onRefresh, goLiveGate }) => {
         </div>
 
         {/* Go-live gate — the real evidence-based gate (goLiveGate.js), not a vibe check.
-            Every check (sample≥30, span≥42d, expectancy>0, profit factor≥1.3, drawdown≤10%)
+            Every check (sample≥30, span≥42d, expectancy>0, profit factor≥1.3, drawdown≤10%,
+            beats Nifty on the same capital and days)
             must pass; see /go-live for the full breakdown. */}
         {goLiveGate && (
           <div className={`rounded p-2 text-xs ${goLiveGate.pass ? 'bg-bull/10 border border-bull/30 text-bull' : 'bg-slate-800/40 border border-slate-700 text-slate-400'}`}>
@@ -358,6 +359,7 @@ const CalibrationPanel = ({ calibration, loading, onRefresh, goLiveGate }) => {
             {' — '}
             {goLiveGate.stats.sample}/30 settled · {goLiveGate.stats.spanDays}/42d span · profit factor{' '}
             {goLiveGate.stats.profitFactor === Infinity ? '∞' : goLiveGate.stats.profitFactor ?? '—'} (need ≥1.3)
+            {goLiveGate.stats.niftyExcess != null && ` · vs Nifty ${formatCurrency(goLiveGate.stats.niftyExcess)} (need >0)`}
             {' · '}<Link to="/go-live-evidence" className="underline hover:text-slate-200">full breakdown</Link>
           </div>
         )}
