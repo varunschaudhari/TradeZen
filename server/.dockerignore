@@ -1,0 +1,14 @@
+# Dependencies are installed inside the image; host copies are Windows builds
+node_modules
+
+# Secrets come from env_file in docker-compose.yml, never from the image
+.env
+.env.*
+!.env.example
+
+logs
+*.log
+Dockerfile
+.dockerignore
+.git
+.DS_Store
