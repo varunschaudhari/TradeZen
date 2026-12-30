@@ -1,0 +1,229 @@
+{
+ "sessions": [
+  "2026-10-08",
+  "2026-12-29",
+  55
+ ],
+ "mid": "2026-11-18",
+ "bearSessions": 18,
+ "all": {
+  "B": {
+   "n": 134,
+   "win": 49,
+   "gross": 43.52,
+   "cost": 51.58,
+   "net": -8.06,
+   "pct": -0.01,
+   "pf": 0.9,
+   "t": -0.43,
+   "h1": -20.99,
+   "h2": 1.81,
+   "long": -2.58,
+   "short": -16.44,
+   "total": -1080,
+   "why": {
+    "TARGET": 30,
+    "SQUAREOFF": 98,
+    "STOPLOSS": 6
+   }
+  },
+  "V1": {
+   "n": 0
+  },
+  "V2": {
+   "n": 131,
+   "win": 50,
+   "gross": 82.65,
+   "cost": 87.37,
+   "net": -4.72,
+   "pct": -0.003,
+   "pf": 0.97,
+   "t": -0.18,
+   "h1": -31.42,
+   "h2": 15.85,
+   "long": -11.24,
+   "short": 5.52,
+   "total": -618,
+   "why": {
+    "TARGET": 30,
+    "SQUAREOFF": 83,
+    "STOPLOSS": 18
+   }
+  },
+  "V3": {
+   "n": 134,
+   "win": 44,
+   "gross": 35.15,
+   "cost": 51.59,
+   "net": -16.43,
+   "pct": -0.049,
+   "pf": 0.81,
+   "t": -0.89,
+   "h1": -25.11,
+   "h2": -9.81,
+   "long": -5.12,
+   "short": -33.72,
+   "total": -2202,
+   "why": {
+    "SQUAREOFF": 128,
+    "STOPLOSS": 6
+   }
+  },
+  "V4": {
+   "n": 134,
+   "win": 46,
+   "gross": 33.78,
+   "cost": 51.57,
+   "net": -17.79,
+   "pct": -0.034,
+   "pf": 0.78,
+   "t": -1.09,
+   "h1": -28.02,
+   "h2": -9.98,
+   "long": -16.46,
+   "short": -19.81,
+   "total": -2384,
+   "why": {
+    "TARGET": 28,
+    "TIME_STOP": 75,
+    "SQUAREOFF": 27,
+    "STOPLOSS": 4
+   }
+  }
+ },
+ "top25": {
+  "B": {
+   "n": 29,
+   "win": 59,
+   "gross": 75.74,
+   "cost": 43.82,
+   "net": 31.92,
+   "pct": 0.189,
+   "pf": 1.6,
+   "t": 0.87,
+   "h1": -23.53,
+   "h2": 76.97,
+   "long": 5.12,
+   "short": 60.63,
+   "total": 926,
+   "why": {
+    "TARGET": 8,
+    "SQUAREOFF": 20,
+    "STOPLOSS": 1
+   }
+  },
+  "V1": {
+   "n": 0
+  },
+  "V2": {
+   "n": 29,
+   "win": 59,
+   "gross": 129.34,
+   "cost": 78.62,
+   "net": 50.72,
+   "pct": 0.173,
+   "pf": 1.5,
+   "t": 0.79,
+   "h1": -14.87,
+   "h2": 104.01,
+   "long": -6.23,
+   "short": 111.74,
+   "total": 1471,
+   "why": {
+    "TARGET": 8,
+    "SQUAREOFF": 19,
+    "STOPLOSS": 2
+   }
+  },
+  "V3": {
+   "n": 29,
+   "win": 59,
+   "gross": 109.73,
+   "cost": 43.84,
+   "net": 65.89,
+   "pct": 0.319,
+   "pf": 2.25,
+   "t": 1.37,
+   "h1": 27.2,
+   "h2": 97.33,
+   "long": 50.16,
+   "short": 82.75,
+   "total": 1911,
+   "why": {
+    "SQUAREOFF": 28,
+    "STOPLOSS": 1
+   }
+  },
+  "V4": {
+   "n": 29,
+   "win": 59,
+   "gross": 61.87,
+   "cost": 43.8,
+   "net": 18.06,
+   "pct": 0.138,
+   "pf": 1.29,
+   "t": 0.49,
+   "h1": -10.79,
+   "h2": 41.51,
+   "long": -20.36,
+   "short": 59.23,
+   "total": 524,
+   "why": {
+    "TARGET": 8,
+    "SQUAREOFF": 7,
+    "TIME_STOP": 13,
+    "STOPLOSS": 1
+   }
+  }
+ },
+ "baselineCloseFill": {
+  "n": 134,
+  "win": 49,
+  "gross": 43.66,
+  "cost": 51.58,
+  "net": -7.92,
+  "pct": -0.008,
+  "pf": 0.9,
+  "t": -0.43,
+  "h1": -19.85,
+  "h2": 1.18,
+  "long": -2.73,
+  "short": -15.85,
+  "total": -1061,
+  "why": {
+   "TARGET": 30,
+   "SQUAREOFF": 98,
+   "STOPLOSS": 6
+  }
+ },
+ "pass": {
+  "V1": {
+   "halves": false,
+   "pf": false,
+   "beatsB": false,
+   "t": false,
+   "n": false
+  },
+  "V2": {
+   "halves": false,
+   "pf": false,
+   "beatsB": true,
+   "t": false,
+   "n": true
+  },
+  "V3": {
+   "halves": false,
+   "pf": false,
+   "beatsB": false,
+   "t": false,
+   "n": true
+  },
+  "V4": {
+   "halves": false,
+   "pf": false,
+   "beatsB": false,
+   "t": false,
+   "n": true
+  }
+ }
+}

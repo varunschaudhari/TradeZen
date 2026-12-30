@@ -239,3 +239,11 @@ only on Sensex 1998–2026, which contains two full bear markets (2000–03, 200
 data starts mid-2008, after the first 36% of that crash. It works as expensive crash
 insurance that pays off only in long bear markets. **For a long-term investor, a plain
 index fund (or a lower fixed equity share if crashes are the worry) did better.**
+
+## Intraday breakout replay (pre-registered, tested 2026-12-30)
+
+Rules: [research/intraday-replay/PREREG.md](research/intraday-replay/PREREG.md); results:
+[research/intraday-replay/results.md](research/intraday-replay/results.md). Live ORB rule on 99
+large caps, 55 sessions of 5-minute bars, 134 trades: **net −₹8 per trade, PF 0.90**. Gross profit
+(₹5,832) is smaller than costs (₹6,912). A mid-range stop, no target, and the 13:30 time stop
+all failed too. **Verdict: rejected.** Under three months of data, so weak evidence either way.
