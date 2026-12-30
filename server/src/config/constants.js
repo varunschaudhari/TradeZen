@@ -309,6 +309,14 @@ export const NEWS_USE_CLAUDE_SENTIMENT =
 // NSE earnings calendar feed (Gate 3 input — earningsCalendar.js)
 export const NSE_EARNINGS_TIMEOUT_MS = 10_000; // per-request timeout (handshake + calendar)
 export const NSE_EARNINGS_FRESH_DAYS = 7; // NSE date older than this → fall back to yfinance
+export const NSE_EARNINGS_RETRY_HOURS = 12; // hourly job refreshes again once the last success is this old
+export const NSE_EARNINGS_LOOKAHEAD_DAYS = 90;
+// Companies announce results dates only days to weeks ahead. Until then Gate 3 uses last
+// year's date + 364 days: within 15 days of the real one for 97-98% of the watchlist and
+// 93-95% of all NSE names in each 2026 quarter (measured 2026-12-30).
+export const EARNINGS_ESTIMATE_SHIFT_DAYS = 364;
+export const EARNINGS_ESTIMATE_OVERDUE_DAYS = 14; // estimate passed, nothing reported yet → still treated as due
+export const EARNINGS_MIN_GAP_DAYS = 35; // an estimate this soon after actual results is the same quarter → dropped
 
 // Live quotes (Phase 3 — liveQuotes.js / quoteService.js). Near-real-time NSE LTP via
 // Yahoo's v8 chart API (measured lag 2–6s; NSE's own quote APIs are bot-blocked, and no

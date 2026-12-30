@@ -1,12 +1,10 @@
 /**
  * @file nseClient.js
- * @description Shared NSE-website HTTP client. NSE's API rejects bare requests: a
- *   browser-style cookie handshake against the homepage is required first, then API
- *   calls must carry those cookies + a Referer. This module owns that session (cached
- *   ~8 min, refreshed once on 401/403) so every NSE-backed feature — the earnings
- *   calendar and the Phase 3 live quotes — shares one handshake instead of hammering
- *   the homepage. All calls are best-effort: callers must treat failures as "no data",
- *   never as fatal.
+ * @description Shared NSE-website HTTP client. Requests go out WITHOUT cookies first:
+ *   since about 2026-11-12 NSE leaves API calls that carry the homepage cookies hanging
+ *   until they time out, while plain ones answer in ~1s (measured 2026-12-30: 4/4 hung
+ *   with cookies). The cookie handshake remains only as a fallback for a 401/403. All
+ *   calls are best-effort: callers must treat failures as "no data", never as fatal.
  * @author TradeZen Team
  * @created 2026-07-07
  */
@@ -70,8 +68,8 @@ export function clearNseSession() {
 }
 
 /**
- * GET an NSE API URL as JSON through the shared session. Retries exactly once with a
- * fresh handshake on 401/403 (expired cookies). Throws on any failure.
+ * GET an NSE API URL as JSON. Sent without cookies; retried exactly once with a cookie
+ * handshake on 401/403. Throws on any failure.
  *
  * @param {string} url - Full NSE API URL
  * @param {object} [opts]
@@ -80,20 +78,12 @@ export function clearNseSession() {
  * @returns {Promise<any>} Parsed JSON
  */
 export async function nseFetchJson(url, { referer = NSE_HOME_URL, timeoutMs = 10_000 } = {}) {
-  let cookie = await getNseSession(timeoutMs);
-  if (!cookie) throw new Error('NSE cookie handshake failed');
-
-  const headers = () => ({
-    ...BROWSER_HEADERS,
-    Accept: 'application/json',
-    Cookie: cookie,
-    Referer: referer,
-  });
-  let res = await fetchWithTimeout(url, headers(), timeoutMs);
+  const headers = { ...BROWSER_HEADERS, Accept: 'application/json', Referer: referer };
+  let res = await fetchWithTimeout(url, headers, timeoutMs);
   if (res.status === 401 || res.status === 403) {
-    cookie = await getNseSession(timeoutMs, true);
-    if (!cookie) throw new Error('NSE session refresh failed');
-    res = await fetchWithTimeout(url, headers(), timeoutMs);
+    const cookie = await getNseSession(timeoutMs, true);
+    if (!cookie) throw new Error('NSE cookie handshake failed');
+    res = await fetchWithTimeout(url, { ...headers, Cookie: cookie }, timeoutMs);
   }
   if (!res.ok) throw new Error(`NSE HTTP ${res.status}`);
   return res.json();

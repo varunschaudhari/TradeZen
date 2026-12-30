@@ -34,7 +34,7 @@ import {
   screenUniverse,
 } from './pythonBridge.js';
 import { fetchNewsAndSentiment } from './newsFetcher.js';
-import { getNseEarningsOverride } from './earningsCalendar.js';
+import { getNseEarnings, resolveEarnings } from './earningsCalendar.js';
 import { calculateSimonsSignals, fetchSymbolHistory } from './simonsSignals.js';
 import { runAllGates } from './gateChecker.js';
 import { determineMarketMode } from './marketHealthService.js';
@@ -105,10 +105,10 @@ async function attachSectors(stocks) {
  */
 export async function enrichAndGate(stockData, marketData, niftyCloses) {
   const symbol = stockData.symbol;
-  const [newsData, history, nseEarningsTs] = await Promise.all([
+  const [newsData, history, nseEarnings] = await Promise.all([
     fetchNewsAndSentiment(symbol),
     fetchSymbolHistory(symbol),
-    getNseEarningsOverride(symbol),
+    getNseEarnings(symbol),
   ]);
   // marketData already carries fiiTrend/pcRatio/topSectors/bottomSectors (from
   // getMarketSignals() — see scanPipeline.js and evaluateSymbols() above) and stockData
@@ -134,8 +134,9 @@ export async function enrichAndGate(stockData, marketData, niftyCloses) {
     },
   });
   const enriched = { ...stockData, ...simons.enrichment };
-  // Gate 3 input: a fresh NSE event-calendar date is authoritative over yfinance's
-  if (nseEarningsTs != null) enriched.earningsTimestamp = nseEarningsTs;
+  // Gate 3 input: an announced NSE date is authoritative; otherwise the earlier of the
+  // last-year estimate and yfinance's upcoming date.
+  Object.assign(enriched, resolveEarnings(nseEarnings, stockData.earningsTimestamp));
   const gateResult = runAllGates(enriched, marketData, newsData);
   return { symbol, stockData: enriched, newsData, simons, gateResult };
 }

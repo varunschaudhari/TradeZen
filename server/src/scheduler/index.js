@@ -23,7 +23,7 @@ import ScanResult from '../models/ScanResult.js';
 import IntradayUniverse from '../models/IntradayUniverse.js';
 import Config from '../models/Config.js';
 import User from '../models/User.js';
-import { refreshEarningsCalendar } from '../services/earningsCalendar.js';
+import { refreshEarningsCalendar, refreshEarningsIfStale } from '../services/earningsCalendar.js';
 import { watchEntryZones } from '../services/entryWatcher.js';
 import { fillPaperEntries } from '../services/paperEntry.js';
 import { buildIntradayUniverse } from '../services/intradayUniverse.js';
@@ -318,16 +318,17 @@ export const startScheduler = () => {
     })
   );
 
-  // JOB 4 — Earnings calendar refresh from NSE (8:00 AM IST = 2:30 UTC, daily)
+  // JOB 4 — Earnings calendar refresh from NSE. Hourly, but a no-op until the last success
+  // is NSE_EARNINGS_RETRY_HOURS old, so a failed or missed run is retried within the hour.
   cron.schedule(
-    '30 2 * * *',
+    '30 * * * *',
     job('earnings-refresh', async () => {
-      const summary = await refreshEarningsCalendar();
-      logger.info('Earnings calendar refresh done', summary);
+      const summary = await refreshEarningsIfStale();
+      if (summary) logger.info('Earnings calendar refresh done', summary);
     })
   );
   // Warm the NSE earnings data once at boot so Gate 3 has it right after a deploy/restart
-  // instead of waiting for the next 2:30 UTC run (never throws — no-op on failure).
+  // instead of waiting for the next hourly run (never throws — no-op on failure).
   refreshEarningsCalendar().catch(() => {});
 
   // JOB 5 — FII/DII data fetch (6:00 PM IST = 12:30 UTC, Mon–Fri) — PLACEHOLDER

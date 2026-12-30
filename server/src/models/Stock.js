@@ -43,9 +43,10 @@ const stockSchema = new mongoose.Schema(
     currentPrice: Number,
     weeklyTrend: String,
     earningsTimestamp: Number,
-    // Where earningsTimestamp came from: 'NSE' (event-calendar feed, authoritative) or
-    // unset (yfinance via Python /analyze). Gate 3 prefers a fresh NSE date.
-    earningsSource: { type: String, enum: ['NSE', ''], default: '' },
+    // Where earningsTimestamp came from: 'NSE' (announced, authoritative), 'NSE_EST'
+    // (estimated from last year's NSE date, until the company announces) or unset
+    // (yfinance via Python /analyze). Gate 3 prefers a fresh NSE date.
+    earningsSource: { type: String, enum: ['NSE', 'NSE_EST', ''], default: '' },
     earningsRefreshedAt: Date,
 
     // Latest scan outcome (upserted every scan cycle)

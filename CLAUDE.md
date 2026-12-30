@@ -52,6 +52,10 @@ This is the core of every decision. Gates run **sequentially** before the verdic
 7 pre-verdict gates — the constant and the stored `shouldCallClaude`/`reachedClaude` field
 names are kept from the Claude era for stored-data continuity).
 
+**Gate 3 dates** (`earningsCalendar.js`): the announced NSE date wins; until a company announces,
+last year's results date + 364 days is used (`Stock.earningsSource = 'NSE_EST'`), or yfinance's if
+earlier. No date at all still passes. NSE requests must go out without cookies (`nseClient.js`).
+
 Gate 7 is evaluated after the verdict engine runs — it is not part of `runAllGates()`.
 See `server/src/services/gateChecker.js` and `server/src/services/verdictEngine.js`.
 

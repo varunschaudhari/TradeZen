@@ -85,13 +85,14 @@ function checkGate2(stockData) {
 // ── Gate 3: No earnings within 15 days — HARD BLOCK ────────────────────────────
 function checkGate3(stockData) {
   const ts = stockData?.earningsTimestamp;
-  if (!ts) return { passed: true, reason: 'No upcoming earnings date — no earnings risk' };
+  if (!ts) return { passed: true, reason: 'Earnings date unknown — not checked' };
+  const est = stockData.earningsEstimated ? ' (estimated from last year)' : '';
 
   const daysToEarnings = Math.floor((ts * 1000 - Date.now()) / 86_400_000);
   if (daysToEarnings >= 0 && daysToEarnings <= EARNINGS_BUFFER_DAYS) {
     return {
       passed: false,
-      reason: `Earnings in ${daysToEarnings} day(s) — within ${EARNINGS_BUFFER_DAYS}-day buffer`,
+      reason: `Earnings in ${daysToEarnings} day(s)${est} — within ${EARNINGS_BUFFER_DAYS}-day buffer`,
     };
   }
   // 15–20 days: pass but flag a warning for the Claude prompt
@@ -99,10 +100,10 @@ function checkGate3(stockData) {
     return {
       passed: true,
       warning: true,
-      reason: `Earnings in ${daysToEarnings} days — caution window, flagged for Claude`,
+      reason: `Earnings in ${daysToEarnings} days${est} — caution window, flagged for Claude`,
     };
   }
-  const label = daysToEarnings > 0 ? `${daysToEarnings} days away` : 'already reported';
+  const label = daysToEarnings > 0 ? `${daysToEarnings} days away${est}` : 'already reported';
   return { passed: true, reason: `Next earnings ${label} — safe to trade` };
 }
 

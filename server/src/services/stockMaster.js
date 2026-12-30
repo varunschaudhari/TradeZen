@@ -106,7 +106,7 @@ export async function upsertStockDetail(detail, extra = {}) {
         {
           symbol: detail.symbol,
           $or: [
-            { earningsSource: { $ne: 'NSE' } },
+            { earningsSource: { $nin: ['NSE', 'NSE_EST'] } },
             { earningsRefreshedAt: { $lt: nseFreshCutoff } },
           ],
         },
