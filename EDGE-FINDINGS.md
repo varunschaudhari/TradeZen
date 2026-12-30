@@ -1,6 +1,6 @@
 # TradeZen — Edge Investigation Findings & Honest Verdict
 
-_Last updated: 2026-10-06 (ML filter study added; original investigation 2026-06-27). This document records the cost-aware, out-of-sample
+_Last updated: 2026-12-30 (intraday replay and momentum studies added; original investigation 2026-06-27). This document records the cost-aware, out-of-sample
 investigation into whether TradeZen's signals have a tradeable edge, so the work is
 preserved and the project is positioned truthfully. **Read this before claiming the
 system makes money, or before risking real capital.**_
@@ -247,3 +247,21 @@ Rules: [research/intraday-replay/PREREG.md](research/intraday-replay/PREREG.md);
 large caps, 55 sessions of 5-minute bars, 134 trades: **net −₹8 per trade, PF 0.90**. Gross profit
 (₹5,832) is smaller than costs (₹6,912). A mid-range stop, no target, and the 13:30 time stop
 all failed too. **Verdict: rejected.** Under three months of data, so weak evidence either way.
+
+## Long-term momentum (pre-registered, tested 2026-12-30)
+
+Not a TradeZen signal. Rules: [research/momentum/PREREG.md](research/momentum/PREREG.md); results:
+[research/momentum/results.md](research/momentum/results.md). Each month, hold the 20 strongest of the
+500 most-traded NSE stocks (6- and 12-month return, latest month skipped), delisted stocks included,
+after costs and tax.
+
+| Oct 2016 → Sep 2026 | After-tax CAGR | Max drawdown |
+|---|---|---|
+| Nifty index fund | +10.3% | **−38%** |
+| M1: top 20 | **+26.2%** | −50% |
+| M2: keep until out of the top 40 | +22.2% | −49% |
+
+**Verdict: both rejected by the pre-set rules, but M1 is the strongest result so far.** It beat Nifty in
+both periods and passed the luck check (p = 0.016), then failed the drawdown limit (1.30× Nifty's fall,
+limit 1.25×). M2 failed that and the luck check. It is a backtest with heavy small-cap exposure, so it
+is not a reason to risk real money.
