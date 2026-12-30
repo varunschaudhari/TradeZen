@@ -458,6 +458,25 @@ function fadedOnLiveQuote(setupType, direction, entryPrice, stop, liveQuote) {
 }
 
 /**
+ * True when the strategy's own target is not ahead of the trade any more (pure): the bar
+ * close, or the live price if there is one, has already reached it. Must run on the raw
+ * target — applyTargetCostFloor measures distance without direction, so it treats a target
+ * behind the entry as a valid one. Without this, a late breakout past its measured move was
+ * booked as an instant TARGET exit (NAUKRI 2026-12-09: "target hit" at a loss).
+ *
+ * @param {'LONG'|'SHORT'} direction
+ * @param {number} entry - Confirming bar's close
+ * @param {number} target - Raw target, before any cost widening
+ * @param {{ price?: number, source?: string }|null} [liveQuote]
+ * @returns {boolean}
+ */
+export function targetAlreadyPassed(direction, entry, target, liveQuote = null) {
+  const prices = [entry];
+  if (liveQuote?.price != null && liveQuote.source === 'YAHOO_LIVE') prices.push(liveQuote.price);
+  return prices.some((p) => (direction === 'LONG' ? p >= target : p <= target));
+}
+
+/**
  * One intraday scan cycle across all three strategies. Never throws — returns a summary
  * so the cron stays healthy.
  *
@@ -551,6 +570,16 @@ export const runOrbScan = async ({ forceRun = false } = {}) => {
             barClose: snap.lastPrice,
             livePrice: live?.price,
             stop,
+          });
+          continue;
+        }
+
+        if (targetAlreadyPassed(verdict.direction, snap.lastPrice, target, live)) {
+          reject('TARGET_PASSED');
+          logger.info(`${setupType} ${verdict.direction} skipped for ${symbol} — price already past the target`, {
+            barClose: snap.lastPrice,
+            livePrice: live?.price,
+            target,
           });
           continue;
         }
@@ -656,6 +685,52 @@ export const runOrbScan = async ({ forceRun = false } = {}) => {
 };
 
 /**
+ * Exit fields for one signal, replayed over its own session's bars (pure).
+ *
+ * @param {object} sig - IntradaySignal (plain object)
+ * @param {object[]} sessionBars - 5m bars of sig.sessionDate, chronological
+ * @returns {object|null} Fields to $set, or null when it can't be settled
+ */
+export function buildSettlement(sig, sessionBars) {
+  if (!sig.breakoutPrice) return null;
+  const direction = sig.direction ?? 'LONG';
+  const entry = sig.breakoutPrice;
+  const shares = sig.shares ?? 0;
+  const replay = (timeStop) =>
+    simulateIntradayExit(sessionBars, sig.barTime, entry, sig.suggestedStop, sig.suggestedTarget, direction, true, timeStop);
+  const diff = (exitPrice) => (direction === 'LONG' ? exitPrice - entry : entry - exitPrice);
+  // Judge the record NET of real intraday charges + slippage — thin intraday edges
+  // usually die exactly here, and paper is where that must show up.
+  const net = (exitPrice) =>
+    netAfterCosts(round2(shares * diff(exitPrice)), entry, exitPrice, shares, 'INTRADAY', direction);
+
+  const exit = replay(null);
+  if (!exit) return null;
+  // Shadow only: same bars plus the INTRADAY_TIME_STOP rule — recorded, never fed into paperPnl.
+  const shadow = replay(INTRADAY_TIME_STOP);
+  const { netPnl, costs } = net(exit.exitPrice);
+  const priceDiff = diff(exit.exitPrice);
+  const riskPerShare = Math.max(Math.abs(entry - sig.suggestedStop), 0.01);
+  return {
+    exitPrice: exit.exitPrice,
+    exitReason: exit.exitReason,
+    exitTime: new Date(exit.exitTime),
+    rMultiple: round2(priceDiff / riskPerShare),
+    grossPnl: round2(shares * priceDiff),
+    estCosts: costs.total,
+    paperPnl: netPnl,
+    resultPct: round2((priceDiff / entry) * 100),
+    eodPrice: sessionBars.length ? sessionBars[sessionBars.length - 1].close : null,
+    settledAt: new Date(),
+    shadowTimeStop: {
+      exitPrice: shadow.exitPrice,
+      exitReason: shadow.exitReason,
+      paperPnl: net(shadow.exitPrice).netPnl,
+    },
+  };
+}
+
+/**
  * JOB 15 (15:20 IST): settle pending intraday paper trades (all 3 strategies, both
  * directions) by 5m bar replay. Also picks up sessions missed while the server was down,
  * as long as 5m bars still exist (~5 days). Never throws — unsettleable signals stay
@@ -679,53 +754,10 @@ export const settlePaperTrades = async () => {
       const all = barsBySymbol[sig.symbol]?.bars ?? [];
       // Replay only the signal's own session (bars span ~5 sessions).
       const sessionBars = all.filter((b) => String(b.time).slice(0, 10) === sig.sessionDate);
-      const direction = sig.direction ?? 'LONG';
-      const exit = simulateIntradayExit(
-        sessionBars,
-        sig.barTime,
-        sig.breakoutPrice,
-        sig.suggestedStop,
-        sig.suggestedTarget,
-        direction
-      );
-      if (!exit || !sig.breakoutPrice) continue;
-
-      const riskPerShare = Math.max(Math.abs(sig.breakoutPrice - sig.suggestedStop), 0.01);
-      const priceDiff =
-        direction === 'LONG' ? exit.exitPrice - sig.breakoutPrice : sig.breakoutPrice - exit.exitPrice;
-      const grossPnl = round2((sig.shares ?? 0) * priceDiff);
-      // Judge the record NET of real intraday charges + slippage — thin intraday edges
-      // usually die exactly here, and paper is where that must show up.
-      const { netPnl, costs } = netAfterCosts(
-        grossPnl, sig.breakoutPrice, exit.exitPrice, sig.shares ?? 0, 'INTRADAY', direction
-      );
-      // Shadow only: same bars plus the INTRADAY_TIME_STOP rule — recorded, never fed into paperPnl.
-      const shadow = simulateIntradayExit(
-        sessionBars, sig.barTime, sig.breakoutPrice, sig.suggestedStop, sig.suggestedTarget, direction, true, INTRADAY_TIME_STOP
-      );
-      const shadowDiff =
-        direction === 'LONG' ? shadow.exitPrice - sig.breakoutPrice : sig.breakoutPrice - shadow.exitPrice;
-      const { netPnl: shadowNet } = netAfterCosts(
-        round2((sig.shares ?? 0) * shadowDiff), sig.breakoutPrice, shadow.exitPrice, sig.shares ?? 0, 'INTRADAY', direction
-      );
-      await IntradaySignal.updateOne(
-        { _id: sig._id, exitReason: null },
-        {
-          $set: {
-            exitPrice: exit.exitPrice,
-            exitReason: exit.exitReason,
-            exitTime: new Date(exit.exitTime),
-            rMultiple: round2(priceDiff / riskPerShare),
-            grossPnl,
-            estCosts: costs.total,
-            paperPnl: netPnl,
-            resultPct: round2((priceDiff / sig.breakoutPrice) * 100),
-            eodPrice: sessionBars.length ? sessionBars[sessionBars.length - 1].close : null,
-            settledAt: new Date(),
-            shadowTimeStop: { exitPrice: shadow.exitPrice, exitReason: shadow.exitReason, paperPnl: shadowNet },
-          },
-        }
-      );
+      const fields = buildSettlement(sig, sessionBars);
+      if (!fields) continue;
+      await IntradaySignal.updateOne({ _id: sig._id, exitReason: null }, { $set: fields });
+      const netPnl = fields.paperPnl;
       summary.settled += 1;
       summary.paperPnl = round2(summary.paperPnl + netPnl);
       if (netPnl > 0) summary.wins += 1;
