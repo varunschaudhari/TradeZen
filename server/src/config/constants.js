@@ -428,6 +428,10 @@ export const INTRADAY_SETUP_TYPES = Object.freeze([
   'MOMENTUM_CONTINUATION',
   'MANUAL',
 ]);
+// Setups the scanner may open. Taking one out stops new trades only: its past results,
+// go-live lane and settlement keep working. MOMENTUM_CONTINUATION was turned off 2026-12-30
+// (user decision): 11 trades, 2 wins, net -₹3,058, and negative even before costs.
+export const INTRADAY_ACTIVE_SETUPS = Object.freeze(['ORB', 'VWAP_REVERSION']);
 
 // VWAP mean-reversion: fades an overextension back toward the session VWAP — the
 // opposite thesis to ORB (which rides a breakout AWAY from a reference level). Needs

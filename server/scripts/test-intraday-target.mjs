@@ -6,7 +6,9 @@
  */
 
 import assert from 'node:assert/strict';
-import { buildSettlement, targetAlreadyPassed } from '../src/services/orbScanner.js';
+import { INTRADAY_SETUP_TYPES } from '../src/config/constants.js';
+import { PRIMARY_INTRADAY_STRATEGY } from '../src/services/goLiveGate.js';
+import { buildSettlement, STRATEGIES, targetAlreadyPassed } from '../src/services/orbScanner.js';
 
 let pass = 0;
 const failures = [];
@@ -52,6 +54,12 @@ check('settles a short at square-off', () => {
 });
 check('no bars after entry: left unsettled', () =>
   assert.equal(buildSettlement(sig, [bar('05:00', 101, 99, 100)]), null));
+
+check('momentum continuation opens nothing new, but stays a known type for past results', () => {
+  assert.deepEqual(STRATEGIES.map((s) => s.setupType), ['ORB', 'VWAP_REVERSION']);
+  assert.ok(STRATEGIES.some((s) => s.setupType === PRIMARY_INTRADAY_STRATEGY));
+  assert.ok(INTRADAY_SETUP_TYPES.includes('MOMENTUM_CONTINUATION'));
+});
 
 console.log(`${pass} passed, ${failures.length} failed`);
 for (const f of failures) console.log(`  ✗ ${f.label}: ${f.error}`);

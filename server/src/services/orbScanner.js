@@ -44,6 +44,7 @@ import {
   VWAP_REVERSION_TARGET_BUFFER_PCT,
   INTRADAY_TARGET_COST_SAFETY_MULT,
   INTRADAY_MIN_RISK_TO_COST_RATIO,
+  INTRADAY_ACTIVE_SETUPS,
   INTRADAY_TIME_STOP,
 } from '../config/constants.js';
 import { getIntradayShortlistSymbols } from './intradayUniverse.js';
@@ -304,11 +305,11 @@ export function momentumLevels(snap, direction) {
 }
 
 // ── Shared strategy registry ─────────────────────────────────────────────────────────
-const STRATEGIES = [
+export const STRATEGIES = [
   { setupType: 'ORB', evaluate: evaluateOrbSetup, levels: orbLevels },
   { setupType: 'VWAP_REVERSION', evaluate: evaluateVwapReversionSetup, levels: vwapReversionLevels },
   { setupType: 'MOMENTUM_CONTINUATION', evaluate: evaluateMomentumSetup, levels: momentumLevels },
-];
+].filter(({ setupType }) => INTRADAY_ACTIVE_SETUPS.includes(setupType));
 
 /**
  * Paper position size from the ORB virtual risk container (pure, shared by all 3

@@ -145,7 +145,8 @@ scanner has an edge. Intraday always did this; swing adopted it 2026-10-01.
 
 Intraday is judged **per strategy** (since 2026-11-16): `intradayByStrategy` has one lane each
 for ORB, VWAP_REVERSION and MOMENTUM_CONTINUATION, and the headline `intraday` lane is ORB
-alone (`PRIMARY_INTRADAY_STRATEGY`). The old blended lane let MOMENTUM_CONTINUATION's 0/5
+alone (`PRIMARY_INTRADAY_STRATEGY`). The scanner opens only `INTRADAY_ACTIVE_SETUPS`;
+MOMENTUM_CONTINUATION has been off since 2026-12-30 and keeps its past results. The old blended lane let MOMENTUM_CONTINUATION's 0/5
 (−₹2,802) fail the gate while ORB was +₹784 over 16. The weekly digest's time-stop shadow
 line is split the same way. All strategies share the `MarketState.dataCollectionStartedAt` window.
 
