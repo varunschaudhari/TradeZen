@@ -12,6 +12,7 @@ import Trade from '../models/Trade.js';
 import { validateBody } from '../middleware/validateRequest.js';
 import { emitToUser, SOCKET_EVENTS } from '../socket/socketHandlers.js';
 import { sendSlWarning } from '../services/notifier.js';
+import { effectiveStop } from '../services/tradeTracker.js';
 import { SL_WARNING_PCT, TRADE_STATUSES } from '../config/constants.js';
 import { logger } from '../config/logger.js';
 
@@ -48,9 +49,10 @@ router.post('/update', validateBody(priceUpdateSchema), async (req, res, next) =
       const tradesForSymbol = openTrades.filter((t) => t.symbol === symbol);
 
       for (const trade of tradesForSymbol) {
-        if (!trade.stopLoss) continue;
+        const stopLoss = effectiveStop(trade);
+        if (!stopLoss) continue;
 
-        const distancePct = ((currentPrice - trade.stopLoss) / trade.stopLoss) * 100;
+        const distancePct = ((currentPrice - stopLoss) / stopLoss) * 100;
 
         if (distancePct >= 0 && distancePct <= SL_WARNING_PCT) {
           const unrealizedPnl = (currentPrice - trade.entryPrice) * trade.shares;
@@ -61,11 +63,11 @@ router.post('/update', validateBody(priceUpdateSchema), async (req, res, next) =
             tradeId: trade._id,
             symbol,
             currentPrice,
-            stopLoss: trade.stopLoss,
+            stopLoss,
             distancePct: Math.round(distancePct * 100) / 100,
           });
 
-          sendSlWarning({ ...trade, currentPrice, unrealizedPnl, unrealizedPnlPct }).catch((e) =>
+          sendSlWarning({ ...trade, stopLoss, currentPrice, unrealizedPnl, unrealizedPnlPct }).catch((e) =>
             logger.error(`sendSlWarning failed for ${symbol}`, { error: e.message })
           );
 

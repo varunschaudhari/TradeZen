@@ -13,7 +13,7 @@
 
 import Trade from '../models/Trade.js';
 import { getQuotes } from './quoteService.js';
-import { evaluateTrade, monitorOpenTrades } from './tradeTracker.js';
+import { effectiveStop, evaluateTrade, monitorOpenTrades } from './tradeTracker.js';
 import { SL_WARNING_PCT, TRADE_STATUSES } from '../config/constants.js';
 import { logger } from '../config/logger.js';
 
@@ -36,8 +36,7 @@ const round2 = (n) => Math.round(n * 100) / 100;
 export function suggestPositionAction(trade, price) {
   const entry = trade.entryPrice;
   const origStop = trade.stopLoss;
-  const currentStop =
-    trade.slTrailed && trade.slTrailedTo != null ? trade.slTrailedTo : trade.stopLoss;
+  const currentStop = effectiveStop(trade);
   const riskPerShare = Math.max(entry - origStop, 0.01);
   const rMultiple = round2((price - entry) / riskPerShare);
   const slDistancePct = currentStop > 0 ? round2(((price - currentStop) / currentStop) * 100) : null;

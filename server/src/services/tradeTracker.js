@@ -95,6 +95,17 @@ function splitT1Legs(trade) {
 }
 
 /**
+ * The stop that actually closes a trade (pure): the trailed level once trailing has
+ * started, otherwise the original stop. `stopLoss` itself stays at the planned level
+ * because R-multiples are measured from it.
+ *
+ * @param {object} trade - Trade document/object
+ * @returns {number}
+ */
+export const effectiveStop = (trade) =>
+  trade.slTrailed && trade.slTrailedTo != null ? trade.slTrailedTo : trade.stopLoss;
+
+/**
  * Evaluate an open trade against the current price (pure).
  * Uses the trailed stop once Target 1 has been hit: with an entry-time ATR the stop
  * ratchets to highWaterMark − ATR_TRAIL_MULT × atr14 (never below entry, never down);
@@ -119,8 +130,7 @@ export const evaluateTrade = (trade, price, nowMs = Date.now()) => {
   const unrealizedPnl = round2(bankedPnl + livePnl);
   const unrealizedPnlPct =
     trade.capitalDeployed > 0 ? round2((unrealizedPnl / trade.capitalDeployed) * 100) : 0;
-  const effectiveSl =
-    trade.slTrailed && trade.slTrailedTo != null ? trade.slTrailedTo : trade.stopLoss;
+  const effectiveSl = effectiveStop(trade);
   const slHit = price <= effectiveSl;
   const slDistancePct =
     effectiveSl > 0 ? round2(((price - effectiveSl) / effectiveSl) * 100) : null;
@@ -176,6 +186,7 @@ export const evaluateTrade = (trade, price, nowMs = Date.now()) => {
  * Fields to set when Target 1 is hit: book half (record price), trail the SL (pure).
  * With an entry-time ATR the initial trail is max(entry, T1 price − ATR_TRAIL_MULT × atr14)
  * — already above entry when the setup is tight; without one it trails to entry (legacy).
+ * A stop the user already trailed higher is never lowered.
  *
  * @param {object} trade - Trade
  * @param {number} exitPrice - T1 fill price
@@ -187,9 +198,13 @@ export const computeTarget1Fields = (trade, exitPrice, now = new Date()) => ({
   target1HitDate: now,
   target1ExitPrice: exitPrice,
   slTrailed: true,
-  slTrailedTo: isAtrTrailActive(trade)
-    ? round2(Math.max(trade.entryPrice, exitPrice - ATR_TRAIL_MULT * trade.atr14))
-    : trade.entryPrice,
+  slTrailedTo: round2(
+    Math.max(
+      trade.entryPrice,
+      trade.slTrailedTo ?? 0,
+      isAtrTrailActive(trade) ? exitPrice - ATR_TRAIL_MULT * trade.atr14 : 0
+    )
+  ),
 });
 
 /**
@@ -420,6 +435,31 @@ export const markTarget1Hit = async (trade, exitPrice) => {
 };
 
 /**
+ * Trail an open trade's stop by hand (the "Trail SL" button). Writes slTrailedTo, the level
+ * the monitor acts on, and leaves the original stopLoss alone. Atomic and up-only: the
+ * filter rejects a level at or below the current trail, so a concurrent ATR ratchet wins.
+ *
+ * @param {object} trade - Trade doc
+ * @param {number} stop - Requested stop
+ * @returns {Promise<object|null>} Updated trade, or null if it would not raise the stop
+ */
+export const trailStop = async (trade, stop) => {
+  const level = round2(stop);
+  if (!(level > effectiveStop(trade))) return null;
+  const updated = await Trade.findOneAndUpdate(
+    {
+      _id: trade._id,
+      status: TRADE_STATUSES.OPEN,
+      $or: [{ slTrailedTo: null }, { slTrailedTo: { $lt: level } }],
+    },
+    { $set: { slTrailed: true, slTrailedTo: level } },
+    { new: true }
+  );
+  if (updated) logger.info(`Stop trailed by user: ${updated.symbol} → ₹${level}`);
+  return updated;
+};
+
+/**
  * Close a trade fully (manual or monitor-driven), compute realized P&L, alert + emit.
  *
  * Atomic + guarded on status:'OPEN' — the automated monitor (2-min cron and the 15-min
@@ -556,7 +596,7 @@ async function processTrade(trade, price, summary) {
       stopLoss: decision.effectiveSl,
       distancePct: decision.slDistancePct,
     });
-    sendSlWarning({ ...trade.toObject(), currentPrice: price }).catch((e) =>
+    sendSlWarning({ ...trade.toObject(), stopLoss: decision.effectiveSl, currentPrice: price }).catch((e) =>
       logger.error('sendSlWarning failed', { error: e.message })
     );
     summary.warnings += 1;

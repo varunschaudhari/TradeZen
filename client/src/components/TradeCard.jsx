@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import { formatCurrency, formatPercent, formatDateTime } from '../utils/formatters.js';
 import { MAX_PAPER_HOLD_DAYS } from '../utils/constants.js';
+import { effectiveStop } from '../utils/trades.js';
 import PositionTracker from './PositionTracker.jsx';
 
 /* Tiny inline sparkline — 7 daily closes as a polyline, entry price as dashed baseline */
@@ -162,7 +163,7 @@ const TradeCard = ({ trade, sparklineCloses, onMarkT1Hit, onMarkClosed, onMarkSL
         </div>
         <div className="flex justify-between">
           <span className="text-slate-400">Stop Loss</span>
-          <span className="font-mono text-bear">{formatCurrency(trade.stopLoss)}</span>
+          <span className="font-mono text-bear">{formatCurrency(effectiveStop(trade))}</span>
         </div>
         <div className="flex justify-between">
           <span className="text-slate-400">

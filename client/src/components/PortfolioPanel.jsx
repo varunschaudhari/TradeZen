@@ -11,6 +11,7 @@ import useSocket from '../hooks/useSocket.js';
 import useCountUp from '../hooks/useCountUp.js';
 import ContextMenu from './ContextMenu.jsx';
 import { useApp } from '../context/AppContext.jsx';
+import { effectiveStop } from '../utils/trades.js';
 import { tradesApi, performanceApi, quotesApi, pricesApi, intradayApi } from '../services/api.js';
 import { SOCKET_EVENTS, EXIT_REASONS, MAX_OPEN_TRADES } from '../utils/constants.js';
 import { formatCurrency, formatPercent, timeAgo } from '../utils/formatters.js';
@@ -146,7 +147,7 @@ const MAX_RISK_PCT = 6; // gauge full = 6% of capital at risk
 const RiskOmeter = ({ positions, capital }) => {
   const maxLoss = positions.reduce((sum, p) => {
     const cur = p.currentPrice ?? p.entryPrice ?? 0;
-    const sl  = p.stopLoss ?? 0;
+    const sl  = effectiveStop(p) ?? 0;
     const sh  = p.shares ?? 0;
     return sum + Math.max(0, (cur - sl) * sh);
   }, 0);
@@ -265,8 +266,9 @@ HeatMap.propTypes = { positions: PropTypes.array.isRequired, maxSlots: PropTypes
    Current price is a dot on the bar. Red zone = risk; green = reward.
 ═══════════════════════════════════════════════════════════════════ */
 const TradeProgressBar = ({ trade }) => {
-  const { stopLoss: sl, entryPrice: entry, target1: t1, target2: t2, currentPrice: cur } = trade;
-  if (!sl || !entry || !t1 || !t2 || cur == null) return null;
+  const { entryPrice: entry, target1: t1, target2: t2, currentPrice: cur } = trade;
+  const sl = effectiveStop(trade);
+  if (!sl || !entry || !t1 || !t2 || cur == null || sl >= t2) return null;
 
   const min  = sl, max = t2, span = max - min || 1;
   const pct  = (v) => Math.min(Math.max(((v - min) / span) * 100, 0), 100);

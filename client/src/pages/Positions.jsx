@@ -281,7 +281,7 @@ const Positions = () => {
     try {
       const res = await tradesApi.update(id, { stopLoss: suggestedStop, slTrailed: true });
       setTrades((prev) => prev.map((t) => (t._id === id ? { ...t, ...res.data } : t)));
-      toast.success(`Stop trailed to ${formatCurrency(suggestedStop)}`);
+      toast.success(`Stop trailed to ${formatCurrency(res.data.slTrailedTo ?? suggestedStop)}`);
       loadTrades(); // re-evaluate suggestions against the new stop
     } catch (err) {
       toast.error(err.message);

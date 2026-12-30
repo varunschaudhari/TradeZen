@@ -8,6 +8,7 @@ import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import { ACTION_STYLES } from './TradeCard.jsx';
 import { formatCurrency, formatPercent } from '../utils/formatters.js';
+import { effectiveStop } from '../utils/trades.js';
 import { MAX_PAPER_HOLD_DAYS } from '../utils/constants.js';
 
 const PositionsTable = ({ trades, onMarkT1Hit, onMarkSLHit, onMarkClosed, onQuickClose, slWarnings }) => {
@@ -51,7 +52,7 @@ const PositionsTable = ({ trades, onMarkT1Hit, onMarkSLHit, onMarkClosed, onQuic
                 <td className="py-2 pr-4 text-slate-500 truncate max-w-[110px]">{t.sector ?? '—'}</td>
                 <td className="py-2 pr-4 font-mono">{formatCurrency(t.entryPrice)}</td>
                 <td className="py-2 pr-4 font-mono">{formatCurrency(t.currentPrice)}</td>
-                <td className="py-2 pr-4 font-mono text-bear">{formatCurrency(t.stopLoss)}</td>
+                <td className="py-2 pr-4 font-mono text-bear">{formatCurrency(effectiveStop(t))}</td>
                 <td className="py-2 pr-4 font-mono text-bull">
                   {t.target1Hit ? <span className="text-slate-500 line-through">{formatCurrency(t.target1)}</span> : formatCurrency(t.target1)}
                 </td>

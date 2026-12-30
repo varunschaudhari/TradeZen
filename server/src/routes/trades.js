@@ -18,7 +18,7 @@ import Stock from '../models/Stock.js';
 import Config from '../models/Config.js';
 import { validateBody } from '../middleware/validateRequest.js';
 import { netAfterCosts } from '../services/tradingCosts.js';
-import { closeTrade, markTarget1Hit } from '../services/tradeTracker.js';
+import { closeTrade, effectiveStop, markTarget1Hit, trailStop } from '../services/tradeTracker.js';
 import { getLivePositions, refreshOpenPositions } from '../services/positionTracker.js';
 import {
   TRADE_STATUSES,
@@ -359,6 +359,24 @@ router.patch('/:id', validateBody(updateTradeSchema), async (req, res, next) => 
     }
 
     const updates = { ...req.body };
+
+    // Once a stop is trailing, the monitor acts on slTrailedTo, so writing stopLoss here
+    // would show a stop that never fires. Trail requests go through trailStop() instead.
+    if (updates.stopLoss != null && (updates.slTrailed || trade.slTrailed)) {
+      const trailed = await trailStop(trade, updates.stopLoss);
+      if (!trailed) {
+        return res.status(400).json({
+          success: false,
+          error: `Stop not changed: a trailing stop can only move up (currently ₹${effectiveStop(trade)})`,
+          code: 400,
+        });
+      }
+      trade.set({ slTrailed: trailed.slTrailed, slTrailedTo: trailed.slTrailedTo });
+      trade.unmarkModified('slTrailed');
+      trade.unmarkModified('slTrailedTo');
+      delete updates.stopLoss;
+      delete updates.slTrailed;
+    }
 
     if (updates.currentPrice) {
       const { unrealizedPnl, unrealizedPnlPct } = computeUnrealized(trade, updates.currentPrice);

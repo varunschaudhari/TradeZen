@@ -9,9 +9,11 @@
 import React, { useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { formatCurrency } from '../utils/formatters.js';
+import { effectiveStop } from '../utils/trades.js';
 
 const PositionTracker = ({ trade }) => {
-  const { stopLoss, entryPrice, target1, target2, currentPrice } = trade;
+  const { entryPrice, target1, target2, currentPrice } = trade;
+  const stopLoss = effectiveStop(trade);
 
   const pct = useMemo(() => {
     const low = stopLoss;
@@ -24,14 +26,14 @@ const PositionTracker = ({ trade }) => {
     const low = stopLoss;
     const high = target2 ?? target1;
     if (!low || !high || high <= low) return null;
-    return ((entryPrice - low) / (high - low)) * 100;
+    return Math.max(0, ((entryPrice - low) / (high - low)) * 100);
   }, [stopLoss, entryPrice, target1, target2]);
 
   const t1Pct = useMemo(() => {
     const low = stopLoss;
     const high = target2 ?? target1;
     if (!low || !high || !target1 || high <= low) return null;
-    return ((target1 - low) / (high - low)) * 100;
+    return Math.max(0, ((target1 - low) / (high - low)) * 100);
   }, [stopLoss, target1, target2]);
 
   if (pct === null) {
