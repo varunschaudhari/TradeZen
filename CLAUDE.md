@@ -133,7 +133,8 @@ newer ones.
 `server/src/services/goLiveGate.js` decides, per lane (swing / intraday), whether the paper
 track record is statistically consistent with a real edge — a hard PASS/FAIL, not a vibe:
 ≥30 settled results, ≥42-day span, positive net expectancy, profit factor ≥1.3, drawdown
-≤10% of capital (intraday also requires avg alert latency ≤90s). Swing must also **beat Nifty** (added
+≤10% of capital, t-stat ≥1.65 (mean ÷ standard error, added 2026-12-30 so a thin lucky
+profit can't pass; intraday also requires avg alert latency ≤90s). Swing must also **beat Nifty** (added
 2026-12-29): total net P&L > what the same capital would have made in Nifty 50 over each trade's
 holding days (`computeNiftyBenchmark`; Nifty gross of costs; missing Nifty data fails the check).
 Exposed at

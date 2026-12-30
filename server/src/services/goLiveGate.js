@@ -43,6 +43,11 @@ export const GATE_THRESHOLDS = Object.freeze({
   MIN_SAMPLE: 30, // settled results before any stat is trusted
   MIN_PROFIT_FACTOR: 1.3, // net gross-wins / net gross-losses
   MIN_NET_EXPECTANCY_INR: 0, // mean net P&L per trade must be positive
+  // Mean ÷ its standard error. 1.65 = luck alone gets there about 1 time in 20. Added
+  // 2026-12-30: ORB passed every other check on ₹24/trade over 30 trades (t ≈ 0.8). The
+  // gate is read daily, so repeated looks make a lucky pass likelier than 1 in 20: treat
+  // this as a floor and never lower it.
+  MIN_T_STAT: 1.65,
   MAX_DRAWDOWN_PCT_OF_CAPITAL: 10, // peak-to-trough of cumulative net P&L
   MIN_SPAN_DAYS: 42, // ≥ 6 weeks — one hot fortnight is not evidence
   MIN_NIFTY_EXCESS_INR: 0, // swing lane only: net P&L must beat Nifty on the same capital & days
@@ -54,7 +59,7 @@ export const GATE_THRESHOLDS = Object.freeze({
  *
  * @param {Array<{ net:number, at:Date }>} results - Settled results, any order
  * @param {number} capital - Reference capital for drawdown %
- * @returns {object} { sample, spanDays, netExpectancy, profitFactor, maxDrawdownPct, totalNet }
+ * @returns {object} { sample, spanDays, netExpectancy, tStat, profitFactor, maxDrawdownPct, totalNet }
  */
 export function computeEvidenceStats(results, capital) {
   const ordered = [...results].sort((a, b) => new Date(a.at) - new Date(b.at));
@@ -65,6 +70,15 @@ export function computeEvidenceStats(results, capital) {
   const spanDays = sample >= 2
     ? Math.round((new Date(ordered[sample - 1].at) - new Date(ordered[0].at)) / 86_400_000)
     : 0;
+
+  // How many standard errors the mean sits above zero; null until there are 2 results.
+  const mean = sample ? totalNet / sample : 0;
+  const stdErr = sample >= 2
+    ? Math.sqrt(ordered.reduce((s, r) => s + (r.net - mean) ** 2, 0) / (sample - 1) / sample)
+    : null;
+  let tStat = null;
+  if (stdErr > 0) tStat = round2(mean / stdErr);
+  else if (stdErr === 0) tStat = mean > 0 ? Infinity : 0; // identical results
 
   let peak = 0;
   let cum = 0;
@@ -79,6 +93,7 @@ export function computeEvidenceStats(results, capital) {
     sample,
     spanDays,
     netExpectancy: sample ? round2(totalNet / sample) : null,
+    tStat,
     profitFactor: losses > 0 ? round2(wins / losses) : wins > 0 ? Infinity : null,
     maxDrawdownPct: capital > 0 ? round2((maxDd / capital) * 100) : null,
     totalNet: round2(totalNet),
@@ -164,6 +179,12 @@ function evidenceChecks(stats) {
       'expectancy', 'Net expectancy per trade (₹)', stats.netExpectancy,
       `> ${T.MIN_NET_EXPECTANCY_INR}`,
       stats.netExpectancy != null && stats.netExpectancy > T.MIN_NET_EXPECTANCY_INR
+    ),
+    check(
+      'tStat', 'Profit clearly above luck (t-stat)',
+      stats.tStat === Infinity ? '∞' : stats.tStat,
+      `≥ ${T.MIN_T_STAT}`,
+      stats.tStat != null && stats.tStat >= T.MIN_T_STAT
     ),
     check(
       'profitFactor', 'Profit factor (net)',

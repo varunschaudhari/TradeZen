@@ -1,12 +1,12 @@
 /**
  * @file test-golive-gate.mjs
- * @description Pure-function unit tests for the go-live gate's "beats Nifty" check
- *   (services/goLiveGate.js). No DB, no network.
+ * @description Pure-function unit tests for the go-live gate's "beats Nifty" and
+ *   "above luck" checks (services/goLiveGate.js). No DB, no network.
  *   Usage: node scripts/test-golive-gate.mjs
  */
 
 import assert from 'node:assert/strict';
-import { buildSwingLane, computeNiftyBenchmark } from '../src/services/goLiveGate.js';
+import { buildIntradayLane, buildSwingLane, computeEvidenceStats, computeNiftyBenchmark } from '../src/services/goLiveGate.js';
 
 let pass = 0;
 const failures = [];
@@ -69,6 +69,34 @@ check('a lane good on everything else is still blocked', () => {
   assert.deepEqual(behind.checks.filter((c) => !c.pass).map((c) => c.key), ['vsNifty']);
   assert.equal(behind.pass, false);
   assert.equal(buildSwingLane(many(500), 100_000, null).pass, false); // no Nifty data
+});
+
+const at = (i) => new Date(Date.parse('2026-08-01T05:00:00Z') + i * 2 * 86_400_000);
+const stats = (nets) => computeEvidenceStats(nets.map((net, i) => ({ net, at: at(i) })), 100_000);
+const intraday = (nets) => buildIntradayLane(
+  nets.map((paperPnl, i) => ({ paperPnl, settledAt: at(i), alertLatencyMs: 1000 })), 3_000_000);
+const alternate = (win, loss) => Array.from({ length: 30 }, (_, i) => (i % 2 ? win : loss));
+
+check('t-stat is the mean over its standard error', () => {
+  assert.equal(stats([1, 2, 3, 4, 5]).tStat, 4.24); // 3 / (1.5811 / √5)
+  assert.equal(stats([-1, -2, -3, -4, -5]).tStat, -4.24);
+});
+check('t-stat edge cases', () => {
+  assert.equal(stats([]).tStat, null);
+  assert.equal(stats([500]).tStat, null);
+  assert.equal(stats([5, 5, 5]).tStat, Infinity);
+  assert.equal(stats([0, 0]).tStat, 0);
+});
+check('a thin profit that passes everything else is blocked in the intraday lane', () => {
+  const lane = intraday(alternate(170, -120)); // +25/trade, PF 1.42
+  assert.deepEqual(lane.checks.filter((c) => !c.pass).map((c) => c.key), ['tStat']);
+  assert.equal(lane.pass, false);
+});
+check('a clear profit passes the intraday lane', () => assert.equal(intraday(alternate(300, -100)).pass, true));
+check('the swing lane has the same check', () => {
+  const c = buildSwingLane([trade()], 1000, BARS).checks.find((x) => x.key === 'tStat');
+  assert.equal(c.actual, null);
+  assert.equal(c.pass, false);
 });
 
 console.log(`${pass} passed, ${failures.length} failed`);
